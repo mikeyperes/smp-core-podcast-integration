@@ -5,12 +5,13 @@ namespace SMP\Podcast\Admin;
 use Hexa\PluginCore\ContentTypes\ContentTypeRenderer;
 use Hexa\PluginCore\CoreContracts\ModuleInterface;
 use Hexa\PluginCore\CoreRuntime\CoreVersion;
+use Hexa\PluginCore\Fields\Form;
+use Hexa\PluginCore\Fields\Renderer;
 use Hexa\PluginCore\FieldStructures\AcfFieldGroupRenderer;
 use Hexa\PluginCore\SnippetRegistry\SnippetsTableRenderer;
 use Hexa\PluginCore\WpAdminComponents\CoreUi;
 use Hexa\PluginCore\WpAdminComponents\DynamicButton;
 use Hexa\PluginCore\WpAdminTabs\HostTabsRenderer;
-use SMP\Podcast\Fields\PodcastOptionsFieldGroup;
 use SMP\Podcast\Bootstrap\Registries;
 use SMP\Podcast\Config;
 use SMP\Podcast\Settings\PlaybackSettings;
@@ -22,12 +23,7 @@ final class Dashboard implements ModuleInterface {
 
     public function register(): void {
         add_action( 'admin_menu', [ $this, 'register_menu' ] );
-        \Hexa\PluginCore\Fields\Hooks::on(
-            'prepare_field/key=' . \SMP\Podcast\EpisodeSources\Website::MESSAGE_KEY,
-            [ \SMP\Podcast\EpisodeSources\SourceSettings::class, 'describe' ]
-        );
         add_action( 'admin_init', [ $this, 'redirect_legacy_page' ], 1 );
-        add_action( 'admin_init', [ $this, 'prepare_acf_form' ], 5 );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
         add_action( 'wp_ajax_smp_podcast_load_tab', [ $this, 'ajax_load_tab' ] );
     }
@@ -57,17 +53,18 @@ final class Dashboard implements ModuleInterface {
         exit;
     }
 
-    public function prepare_acf_form(): void {
-        if ( ! $this->is_dashboard_request() || ! \Hexa\PluginCore\Fields\Field::available() ) {
-            return;
-        }
-        \Hexa\PluginCore\Fields\Form::head();
-    }
-
     public function enqueue_assets( string $hook_suffix ): void {
         if ( ( self::$hook_suffix && self::$hook_suffix !== $hook_suffix ) || ! $this->is_dashboard_request() ) {
             return;
         }
+
+        // Summary: prepare the Core field editor once for this dashboard.
+        // Issue: AJAX tabs cannot enqueue media in the original page, and running
+        // the field script per visit binds multiple pickers to a single click.
+        // Solution: load the media library here and let Core bind its delegated
+        // handlers once in the page footer, regardless of the initial tab.
+        Form::enqueue();
+        Renderer::standalone();
 
         wp_enqueue_style(
             'smp-podcast-admin',
@@ -194,7 +191,7 @@ final class Dashboard implements ModuleInterface {
         }
 
         match ( $tab ) {
-            'settings' => $this->render_settings(),
+            'settings' => ( new SettingsTab() )->render(),
             'playback' => $this->render_playback(),
             'custom-fields' => $this->render_custom_fields(),
             'snippets' => $this->render_snippets(),
@@ -226,55 +223,6 @@ final class Dashboard implements ModuleInterface {
         </div>
         <?php $this->recent_content(); ?>
         <?php
-    }
-
-    /** Explain storage independently of intake and keep the existing save controls. */
-    private function render_settings(): void {
-        $content = PodcastSettings::content();
-        $host_id = PodcastSettings::default_host_id();
-        $models = [ 'post' => 'Regular posts', 'episode' => 'Separate Episodes section' ];
-        $descriptions = [
-            'post' => 'Episodes are regular blog posts. Mark each one as a Podcast episode. Older posts with an audio file, audio link, host or guest can also count if they have no label. Posts marked as articles stay articles. Use this on a site that is mostly a podcast.',
-            'episode' => 'Episodes get their own section in the admin menu, apart from posts and articles. Use this on a site that also publishes articles.',
-        ];
-        $model_body = '<p>This decides where episodes live inside WordPress. It does not change where they come from.</p>';
-        $model_body .= '<select aria-label="How episodes are stored" data-smp-content-model>';
-        $details = '';
-        foreach ( $models as $key => $name ) {
-            $active = $key === $content['post_type'];
-            $model_body .= '<option value="' . esc_attr( $key ) . '"' . selected( $active, true, false ) . '>' . esc_html( $name ) . '</option>';
-            $details .= '<p><strong>' . esc_html( $name ) . ( $active ? ' (In use now)' : '' ) . '</strong><br>' . esc_html( $descriptions[ $key ] ) . '</p>';
-        }
-        $model_body .= '</select>' . $details;
-        $model_body .= '<p><strong>Changing this does not move existing episodes. They stay where they are and can drop out of the podcast pages and the feed.</strong></p>';
-        $model_body .= '<div class="hpc-actions hpc-actions-bottom">' . DynamicButton::render( [ 'label' => 'Save', 'class' => 'smp-podcast-save-model' ] ) . '<span data-smp-model-status aria-live="polite"></span></div>';
-        echo CoreUi::collapsible( [ 'title' => 'How episodes are stored', 'body_html' => $model_body, 'meta_html' => CoreUi::pill( $models[ $content['post_type'] ], 'success' ), 'open' => true, 'persist_key' => 'smp-podcast-content-model' ] );
-
-        $host_body = '<p>The host is optional. It is applied only when the default-host snippet is enabled and a new podcast item has no assigned host.</p>';
-        if ( $host_id ) {
-            $host_body .= '<div class="smp-podcast-host-card">' . get_the_post_thumbnail( $host_id, 'thumbnail' ) . '<div><strong>' . esc_html( get_the_title( $host_id ) ) . '</strong><span>Profile #' . (int) $host_id . '</span><div class="hpc-actions"><a class="hpc-button secondary hpc-external" href="' . esc_url( get_edit_post_link( $host_id, 'raw' ) ) . '" target="_blank" rel="noopener noreferrer">Edit</a><a class="hpc-button secondary hpc-external" href="' . esc_url( get_permalink( $host_id ) ) . '" target="_blank" rel="noopener noreferrer">View</a></div></div></div>';
-        } else {
-            $host_body .= '<p class="hpc-muted">No default host is selected.</p>';
-        }
-        echo CoreUi::collapsible( [ 'title' => 'Default Host', 'body_html' => $host_body, 'meta_html' => CoreUi::pill( $host_id ? 'Configured' : 'Optional', $host_id ? 'success' : 'warning' ), 'open' => true, 'persist_key' => 'smp-podcast-default-host' ] );
-
-        if ( \Hexa\PluginCore\Fields\Field::available() && \Hexa\PluginCore\Fields\Field::available() && \Hexa\PluginCore\Fields\FieldGroups::get_group( PodcastOptionsFieldGroup::GROUP_KEY ) ) {
-            echo '<section class="hpc-card smp-podcast-field-form"><h3>Podcast Data</h3><p>Podcast settings</p>';
-            // Core prints instructions after the control. Put this introduction directly below its label.
-            echo '<style>.smp-podcast-field-form [data-name="episode_source"]{display:flex;flex-direction:column;align-items:flex-start}.smp-podcast-field-form [data-name="episode_source"]>select{order:1}</style>';
-            \Hexa\PluginCore\Fields\Form::render(
-                [
-                    'post_id' => PodcastSettings::OPTIONS_POST_ID,
-                    'field_groups' => [ PodcastOptionsFieldGroup::GROUP_KEY ],
-                    'form' => true,
-                    'submit_value' => 'Save Podcast Data',
-                    'updated_message' => 'Podcast data saved.',
-                    'return' => admin_url( 'options-general.php?page=' . Config::SETTINGS_PAGE . '&tab=settings&updated=1' ),
-                    'html_submit_button' => '<input type="submit" class="hpc-button" value="%s" />',
-                ]
-            );
-            echo '</section>';
-        }
     }
 
     private function render_custom_fields(): void {

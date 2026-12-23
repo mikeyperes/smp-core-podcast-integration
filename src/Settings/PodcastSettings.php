@@ -3,6 +3,7 @@
 namespace SMP\Podcast\Settings;
 
 use SMP\Podcast\Content\ContentKind;
+use SMP\Podcast\Support\RewriteLifecycle;
 
 final class PodcastSettings {
     public const OPTIONS_POST_ID = 'option_podcast';
@@ -59,6 +60,19 @@ final class PodcastSettings {
 
     public static function content_type(): string {
         return self::content()['post_type'];
+    }
+
+    /**
+     * Store where episodes live and refresh permalinks. An unchanged or unknown
+     * choice writes nothing, so sites relying on the legacy slug keep doing so.
+     */
+    public static function save_content_type( string $type ): bool {
+        if ( ! in_array( $type, [ 'post', 'episode' ], true ) || self::content_type() === $type ) {
+            return false;
+        }
+        update_option( 'smp_podcast_content_model', $type, false );
+        RewriteLifecycle::schedule();
+        return true;
     }
 
     /** @return array<int,string> */
@@ -259,6 +273,18 @@ final class PodcastSettings {
         }
 
         return [];
+    }
+
+    /** Tell a real web address from a saved placeholder such as "#" or "rss". */
+    public static function is_link( mixed $value ): bool {
+        // Summary: count complete HTTP and HTTPS addresses only.
+        // Issue: a prefix match accepted malformed hosts and trailing text.
+        // Solution: validate the entire address and check the parsed host and scheme.
+        // Test: malformed addresses do not count as links in tests/run.php.
+        $url = is_string( $value ) ? trim( $value ) : '';
+        return false !== filter_var( $url, FILTER_VALIDATE_URL )
+            && in_array( strtolower( (string) parse_url( $url, PHP_URL_SCHEME ) ), [ 'http', 'https' ], true )
+            && str_contains( (string) parse_url( $url, PHP_URL_HOST ), '.' );
     }
 
     /** @return array<int,string> */

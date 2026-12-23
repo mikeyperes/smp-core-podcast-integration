@@ -10,7 +10,6 @@ use SMP\Podcast\Config;
 use SMP\Podcast\Content\DefaultHost;
 use SMP\Podcast\Integrations\PowerPressSync;
 use SMP\Podcast\Settings\PodcastSettings;
-use SMP\Podcast\Support\RewriteLifecycle;
 
 final class OperationsController implements ModuleInterface {
     private const OPERATIONS = [ 'default-host', 'audio', 'migrate-urls' ];
@@ -26,7 +25,6 @@ final class OperationsController implements ModuleInterface {
             [
                 'smp_podcast_operation_index' => [ 'callback' => [ $this, 'index' ] ],
                 'smp_podcast_operation_item' => [ 'callback' => [ $this, 'item' ] ],
-                'smp_podcast_save_content_model' => [ 'callback' => [ $this, 'save_content_model' ] ],
             ]
         );
     }
@@ -83,26 +81,6 @@ final class OperationsController implements ModuleInterface {
                 'view_url' => get_permalink( $post_id ),
             ]
         );
-    }
-
-    /** @return array<string,mixed> */
-    public function save_content_model( AjaxRequest $request ): array {
-        $model = $request->key( 'model', '', 'post' );
-        if ( ! in_array( $model, [ 'post', 'episode' ], true ) ) {
-            throw AjaxFailure::bad_request( 'Select either existing posts or the dedicated episode post type.' );
-        }
-
-        $before = PodcastSettings::content_type();
-        update_option( 'smp_podcast_content_model', $model, false );
-        RewriteLifecycle::schedule();
-
-        return [
-            'before' => $before,
-            'after' => $model,
-            'changed' => $before !== $model,
-            'message' => $before !== $model ? 'Podcast content model saved. Reloading the dashboard.' : 'Podcast content model is unchanged.',
-            'reload_url' => admin_url( 'options-general.php?page=' . Config::SETTINGS_PAGE . '&tab=settings' ),
-        ];
     }
 
     private function operation( AjaxRequest $request ): string {

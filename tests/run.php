@@ -359,10 +359,18 @@ $GLOBALS['test_options'][ SMP\Podcast\EpisodeSources\Registry::OPTION ] = 'websi
 check( 'website' === SMP\Podcast\EpisodeSources\Registry::selected(), 'explicit Website survives a retained sheet link' );
 $source_fields = array_column( SMP\Podcast\Fields\PodcastOptionsFieldGroup::definition()['fields'], null, 'name' );
 check( 'select' === $source_fields['episode_source']['type'] && isset( $source_fields['episode_source']['choices']['website'], $source_fields['episode_source']['choices']['google-sheet'] ), 'one Core select lists both sources' );
+$sheet_fields = ( new SMP\Podcast\EpisodeSources\GoogleSheet() )->fields();
 foreach ( [ 'episode', 'profiles' ] as $group ) {
-    $children = $source_fields[ $group ]['sub_fields'];
-    check( str_contains( $children[0]['wrapper']['class'], 'smp-source-google-sheet hidden' ) && 'file' === $children[1]['type'] && empty( $children[1]['wrapper']['class'] ), 'only the link is hidden for Website: ' . $group );
+    [ $link, $file ] = $source_fields[ $group ]['sub_fields'];
+    check( in_array( $link['key'], $sheet_fields, true ) && in_array( $file['key'], $sheet_fields, true ) && empty( $link['advanced'] ) && ! empty( $file['advanced'] ), 'Google Sheet owns its link and its advanced import file: ' . $group );
 }
+foreach ( SMP\Podcast\EpisodeSources\Registry::all() as $source ) {
+    check( str_word_count( $source->description() ) <= 8, 'source card line stays short: ' . $source->id() );
+}
+$platform_fields = $source_fields['podcast_urls']['sub_fields'];
+check( 21 === count( $platform_fields ) && 20 === count( array_column( $platform_fields, 'key', 'name' ) ) && 'field_68490cabe809f' === array_column( $platform_fields, 'key', 'name' )['listen_notes'], 'each platform link has one input' );
+check( SMP\Podcast\Settings\PodcastSettings::is_link( 'https://open.spotify.com/show/1' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( '#' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'rss' ), 'placeholders do not count as links' );
+check( ! SMP\Podcast\Settings\PodcastSettings::is_link( 'https://example.test/extra words' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'https://bad..host/' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'ftp://example.test' ), 'malformed addresses do not count as links' );
 check( true !== SMP\Podcast\EpisodeSources\SourceSettings::validate( true, 'unknown-source' ), 'undeclared IDs cannot replace the selection' );
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
@@ -387,7 +395,8 @@ foreach ( [ 'field_6844c5f82ace2', 'field_6844c7776e21e', 'field_6844c7e536052',
 
 $GLOBALS['test_options'] = [];
 check( 'post' === SMP\Podcast\Settings\PodcastSettings::content_type(), 'existing posts are the default content model' );
-$GLOBALS['test_options']['smp_podcast_content_model'] = 'episode';
+check( ! SMP\Podcast\Settings\PodcastSettings::save_content_type( 'post' ) && ! SMP\Podcast\Settings\PodcastSettings::save_content_type( 'other' ) && ! isset( $GLOBALS['test_options']['smp_podcast_content_model'] ), 'an unchanged or unknown storage choice writes nothing' );
+check( SMP\Podcast\Settings\PodcastSettings::save_content_type( 'episode' ) && 'episode' === $GLOBALS['test_options']['smp_podcast_content_model'], 'a changed storage choice saves to the same option' );
 check( 'episode' === SMP\Podcast\Settings\PodcastSettings::content_type(), 'dedicated episode model can be selected' );
 $GLOBALS['test_options']['smp_podcast_content_model'] = 'post';
 
@@ -1070,11 +1079,8 @@ $playback_controller_source = (string) file_get_contents( $root . '/src/Admin/Pl
 $admin_js = (string) file_get_contents( $root . '/assets/admin.js' );
 check( str_contains( $playback_controller_source, 'smp_podcast_save_playback_settings' ) && str_contains( $playback_controller_source, 'AjaxActionRegistry' ), 'player settings use the authenticated Hexa admin-AJAX registry' );
 check( str_contains( $admin_js, "action: 'smp_podcast_save_playback_settings'" ) && str_contains( $admin_js, "document.addEventListener('submit'" ), 'player settings save entirely through the admin AJAX client' );
-$dashboard_source = (string) file_get_contents( $root . '/src/Admin/Dashboard.php' );
-check(
-    str_contains( $dashboard_source, "'return' => admin_url( 'options-general.php?page=' . Config::SETTINGS_PAGE . '&tab=settings&updated=1' )" ),
-    'AJAX-rendered ACF form returns to the canonical settings tab'
-);
+$settings_source = (string) file_get_contents( $root . '/src/Admin/SettingsTab.php' );
+check( str_contains( $settings_source, "'tab' => 'settings'" ), 'AJAX-rendered form returns to the canonical settings tab' );
 
 check( [] === $GLOBALS['test_get_field_calls'], 'Podcast field reads never call ACF while it is available' );
 

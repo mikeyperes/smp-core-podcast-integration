@@ -8,16 +8,16 @@ interface EpisodeSource {
     /** Return a stable, unique WordPress key for stored selections. */
     public function id(): string;
 
-    /** Name this source in the settings select and discovery APIs. */
+    /** Name the source in one to four words for its card and discovery APIs. */
     public function label(): string;
 
-    /** Explain how editors bring in episodes. */
+    /** Describe intake in one card line of up to eight words. */
     public function description(): string;
 
-    /** Return null when ready, or a short, public-safe reason when unavailable. */
+    /** Return null when ready, or the next setup step in up to eight words. */
     public function unavailable_reason(): ?string;
 
-    /** Return Core field definitions or existing field keys to show for this source. */
+    /** Return Core definitions or field keys in display order. Set 'advanced' => true for the Advanced fold. */
     public function fields(): array;
 
     /** Attach intake hooks once selected and ready, without running an import. */

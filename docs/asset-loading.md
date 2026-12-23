@@ -16,7 +16,9 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ## Admin
 
-The episode source selector reuses the existing admin script. Its change and form data handlers act only on the podcast options form, including when loaded as a tab. Before and after 3.9.0 the homepage, article and episode have no source selector assets. The podcast tab retains admin.css and admin.js.
+The settings tab uses only the plugin's existing `admin.css` and `admin.js`. The delegated change handler disables hidden source fieldsets so their values are not submitted. Core loads WordPress media and its delegated field controls once on the plugin dashboard, including when another tab opens first.
+
+In 3.9.1 and 3.10.0 the homepage, articles and podcast pages load neither admin asset. Existing front-end features keep their own loading rules.
 
 - `assets/admin.css` and `assets/admin.js`: Dashboard::enqueue_assets checks the plugin settings page and matching screen hook. Other dashboard tabs share their navigation and form client.
 - Core renderer assets belong to the tab rendering each Core component.

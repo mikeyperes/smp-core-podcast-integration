@@ -18,11 +18,14 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ### Episode sources
 - **Does:** One source supplies incoming episodes. Google Sheet keeps the manual WP All Import workflow for episodes and guest profiles. It needs an episodes link and WP All Import to be ready. Website opens the normal New episode editor for the configured post type. Existing saves, feed generation, audio precedence and PowerPress sync continue independently.
-- **Switch:** Settings → Scale My Podcast → Podcast Settings → Podcast Data → Where new episodes come from. Core saves `option_podcast_episode_source`. On first load either saved sheet link selects `google-sheet`, otherwise `website`. An explicit selection wins, even when a provider becomes unavailable. Changing the selection preserves inactive fields.
+- **Switch:** Settings → Scale My Podcast → Podcast Settings → Episodes → New episodes come from. Core saves `option_podcast_episode_source`. On first load either saved sheet link selects `google-sheet`, otherwise `website`. An explicit selection wins, even when a provider becomes unavailable. Changing the selection preserves inactive fields.
 - **Use:** `\SMP\Podcast\episode_source()` returns the saved ID. `wp smp-podcast episode-sources` and `GET /wp-json/smp-podcast/v1/episode-sources` return `selected` and a `sources` list with `id`, `label`, `description`, `ready` and `reason`. REST requires `manage_options`. No field values are returned.
 - **Extend:** Implement [EpisodeSource](src/EpisodeSources/EpisodeSource.php) in one class. Use a unique lowercase WordPress key for `id()`, plain text for `label()` and `description()`, and null for `unavailable_reason()` when ready or a short reason otherwise. Keep discovery free of side effects. Return an array of uniquely named Hexa WP Core field definitions from `fields()` (or existing field keys to keep their locations). Store settings under the existing `option_podcast` context. Use `register_hooks()` to attach intake callbacks. It runs on init at priority 30 only for the selected, ready source. Never start the import during discovery.
-- **Settings help:** The existing New episode message compares all sources using each provider’s label, description and readiness reason. An optional public `settings_rows(): array` adds plain-text label/value pairs between the description and status. A value may be a single level of label/value pairs under a heading. No change to the required interface or discovery keys.
-- **Storage:** How episodes are stored shows Regular posts and Separate Episodes section together. Saving changes which content the plugin reads without moving existing episodes. See [Dashboard](src/Admin/Dashboard.php).
+- **Source cards:** Use a one-to-four-word label and a description of up to eight words. A null readiness reason shows Ready. Otherwise show Setup needed and name the next step in up to eight words. Return fields in display order and mark import files with `'advanced' => true` to put them under Advanced.
+- **Website:** Choose New episode. For Posts, choose Podcast episode and save a draft first. Add the title, guest, audio and YouTube link. On save, WordPress measures readable uploaded audio and a blank season uses the previous or latest available season. Publishing assigns a number if automatic numbering is on. PowerPress can include the saved audio in the feed. Podcast search metadata appears on the episode page when enabled.
+- **Google Sheet:** Share each sheet with anyone who has the link. Enter the episodes link and optionally the guests link. Advanced holds the two import files. Enable WP All Import, update the sheet, then run the corresponding import manually in WP All Import. Selecting this source starts no import.
+- **Storage:** Posts uses regular WordPress posts. Episodes section keeps episodes separate from articles. Changing storage does not move existing episodes. They may disappear from podcast pages and the feed. [Podcast Settings](src/Admin/SettingsTab.php) saves source, storage, host and links together.
+- **Host:** Choose a published Person as the primary host. When enabled, default-host assignment fills only new episodes without a host. Existing assignments stay intact.
 - **Code:** [Registry](src/EpisodeSources/Registry.php) consumes the `smp_core_podcast_integration_episode_sources` filter once per request. Register the filter in the provider plugin when loaded, before field registration. Let the provider's autoloader load its class inside the callback after the podcast interface is available. Duplicate IDs and invalid entries are ignored. If the provider is disabled its saved ID remains visible as unavailable, and no substitute intake runs.
 
 ```php
@@ -33,7 +36,7 @@ add_filter( 'smp_core_podcast_integration_episode_sources', static function ( ar
 } );
 ```
 
-- Episode editors see shortcode help for each platform field. Platform links shown to visitors come from the saved Podcast Settings.
+- Podcast links lists each platform once and counts only valid web addresses. The platform keys and shortcode are under [Podcast platform URL](#podcast-platform-url).
 
 - Episode and settings diagnostics name Hexa WP Core as the field engine. Existing diagnostic and snippet IDs remain compatible.
 
@@ -83,7 +86,8 @@ add_filter( 'smp_core_podcast_integration_episode_sources', static function ( ar
 ### Podcast platform URL
 - **Does:** Owner platform URL with podcast-options fallback.
 - **Switch:** Always registered; empty when required episode/profile data is unavailable.
-- **Use:** `[podcast_url social=""]`; post_id 0 uses the current post.
+- **Use:** `[podcast_url social="spotify"]` loads Spotify. The default social key is empty and post_id 0 uses the current post.
+- **Podcast links:** `listen_notes`, `spotify`, `soundcloud`, `google_podcast`, `apple_podcast`, `amazon`, `pandora`, `iheart`, `stitcher`, `blubrry`, `podchaser`, `deezer`, `tunein`, `anghami`, `jiosaavn`, `rss`, `inc_verified_profile`, `audible`, `imdb`, `gaana`.
 - **Code:** `src/Frontend/ShortcodeCallbacks.php::podcast_url`.
 
 ### Episode field value

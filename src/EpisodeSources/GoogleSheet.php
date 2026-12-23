@@ -19,17 +19,9 @@ final class GoogleSheet implements EpisodeSource {
         return 'Google Sheet';
     }
 
-    /** Explain who starts the import. */
+    /** Describe the spreadsheet workflow on the source card. */
     public function description(): string {
-        return 'episodes are kept in a Google Sheet and copied into this site with the WP All Import plugin.';
-    }
-
-    /** Describe the manual import separately from its readiness checks. */
-    public function settings_rows(): array {
-        return [
-            'What you do' => 'keep the sheet up to date, then run the import by hand in WP All Import. Nothing is copied automatically.',
-            'Needs' => 'the episodes sheet link below, and the WP All Import plugin switched on.',
-        ];
+        return 'Import from a Google Sheet';
     }
 
     /** Detect either link before choosing a default, even before field registration. */
@@ -51,21 +43,17 @@ final class GoogleSheet implements EpisodeSource {
         return '' !== self::link( $name );
     }
 
-    /** An episode import needs its link and importer. Guest profiles are optional. */
+    /** Name the next missing step. Guest profiles are optional. */
     public function unavailable_reason(): ?string {
-        $missing = [];
         if ( ! self::linked( 'episode_google_sheet_posts' ) ) {
-            $missing[] = 'Add the episodes sheet link.';
+            return 'Add the episodes sheet link.';
         }
-        if ( ! class_exists( 'PMXI_Plugin' ) ) {
-            $missing[] = 'Switch on WP All Import.';
-        }
-        return $missing ? implode( ' ', $missing ) : null;
+        return class_exists( 'PMXI_Plugin' ) ? null : 'Turn on WP All Import.';
     }
 
-    /** Show the note-only group and the two links together, leaving file uploads alone. */
+    /** Show both links with the sharing note, then the import files under Advanced. */
     public function fields(): array {
-        return [ 'field_import_settings_group', 'field_68490cabe88f', 'field_68490cabe879f' ];
+        return [ 'field_68490cabe88f', 'field_68490cabe879f', 'field_import_settings_message', 'field_import_settings_episode', 'field_import_settings_profiles' ];
     }
 
     /** WP All Import already owns the manual workflow and all of its hooks. */

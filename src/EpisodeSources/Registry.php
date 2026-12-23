@@ -16,7 +16,7 @@ final class Registry {
         if ( null === $sources ) {
             $sources = [];
             $extra = apply_filters( 'smp_core_podcast_integration_episode_sources', [] );
-            foreach ( array_merge( [ new GoogleSheet(), new Website() ], (array) $extra ) as $source ) {
+            foreach ( array_merge( [ new Website(), new GoogleSheet() ], (array) $extra ) as $source ) {
                 if ( ! $source instanceof EpisodeSource ) {
                     continue;
                 }

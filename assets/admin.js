@@ -1,23 +1,20 @@
 (function () {
     'use strict';
 
-    // Use delegated events because the settings tab can be loaded over AJAX.
+    // Show the chosen source's fields, and the storage warning only while another choice is picked.
+    // Delegated because the settings tab can be loaded over AJAX.
     document.addEventListener('change', function (event) {
-        var select = event.target.closest('.smp-podcast-field-form [data-name="episode_source"] select');
-        if (!select) return;
-        select.form.querySelectorAll('.smp-source-setting').forEach(function (field) {
-            field.classList.toggle('hidden', !field.classList.contains('smp-source-' + select.value));
-        });
+        var form = event.target.closest('.smp-settings');
+        if (!form) return;
+        if (event.target.closest('[data-smp-sources]')) {
+            form.querySelectorAll('[data-smp-source]').forEach(function (panel) {
+                panel.hidden = panel.disabled = panel.getAttribute('data-smp-source') !== event.target.value;
+            });
+        }
+        if (event.target.closest('[data-smp-storage]')) {
+            form.querySelector('[data-smp-storage-warning]').hidden = event.target.defaultChecked;
+        }
     });
-
-    // Omit hidden settings so Core preserves their stored values when switching sources.
-    document.addEventListener('formdata', function (event) {
-        var form = event.target;
-        if (!form.matches('.smp-podcast-field-form form')) return;
-        form.querySelectorAll('.smp-source-setting.hidden [name]').forEach(function (control) {
-            event.formData.delete(control.name);
-        });
-    }, true);
 
     function request(data) {
         var body = new URLSearchParams();
@@ -149,24 +146,6 @@
             });
     }
 
-    function saveModel(button) {
-        var select = document.querySelector('[data-smp-content-model]');
-        var status = document.querySelector('[data-smp-model-status]');
-        if (!select || !status) return;
-        buttonStart(button, 'Saving...');
-        status.textContent = 'Saving content model...';
-        request({ action: 'smp_podcast_save_content_model', nonce: window.smpPodcastAdmin.nonce, model: select.value })
-            .then(function (report) {
-                status.textContent = report.message || 'Saved.';
-                buttonDone(button, 'Saved', true);
-                if (report.changed && report.reload_url) window.location.assign(report.reload_url);
-            })
-            .catch(function (error) {
-                status.textContent = error.message;
-                buttonDone(button, 'Failed', false);
-            });
-    }
-
     function savePlayback(button) {
         var form = button.closest('[data-smp-playback-form]');
         if (!form) return;
@@ -207,12 +186,6 @@
         if (operation) {
             event.preventDefault();
             runOperation(operation);
-            return;
-        }
-        var model = event.target.closest('.smp-podcast-save-model');
-        if (model) {
-            event.preventDefault();
-            saveModel(model);
             return;
         }
         var playback = event.target.closest('.smp-podcast-save-playback');

@@ -12,11 +12,11 @@ use Hexa\PluginCore\WpAdminTabs\CoreTabModule;
 use SMP\Podcast\Admin\Dashboard;
 use SMP\Podcast\Admin\OperationsController;
 use SMP\Podcast\Admin\PlaybackSettingsController;
+use SMP\Podcast\Admin\SettingsTab;
 use SMP\Podcast\Compatibility\LegacyCompatibility;
 use SMP\Podcast\Config;
 use SMP\Podcast\Content\ContentKind;
 use SMP\Podcast\Content\DefaultHost;
-use SMP\Podcast\Content\DefaultHostFieldPreview;
 use SMP\Podcast\Diagnostics\IntegrationTests;
 use SMP\Podcast\Frontend\HomeInteractions;
 use SMP\Podcast\Frontend\InternalFeed;
@@ -64,7 +64,6 @@ final class Plugin {
             ->add_module( new \SMP\Podcast\Frontend\EpisodeData() )
             ->add_module( new HomeInteractions() )
             ->add_module( new PersistentPlayer() )
-            ->add_module( new DefaultHostFieldPreview() )
             ->add_module( new DefaultHost() )
             ->add_module( new PowerPressSync() )
             ->add_module( new InternalFeed() )
@@ -93,6 +92,7 @@ final class Plugin {
                 ->add_module( $this->core_tab_module() )
                 ->add_module( new OperationsController() )
                 ->add_module( new PlaybackSettingsController() )
+                ->add_module( new SettingsTab() )
                 ->add_module( new Dashboard() );
 
             add_action( 'admin_notices', [ Dependencies::class, 'render_notices' ] );
