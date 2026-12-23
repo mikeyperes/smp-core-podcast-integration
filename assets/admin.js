@@ -19,40 +19,55 @@
     // Track the current link independently for each field, including AJAX-loaded tabs.
     const sheetRequests = new WeakMap();
 
-    // Clone the Core-rendered badge so all result states use the dashboard's markup.
+    // Clone the Core-rendered readiness badge without rebuilding its markup.
     function sheetPill(group, state) {
         return group.closest('[data-smp-source]').querySelector('[data-smp-pill="' + state + '"]').content.cloneNode(true);
     }
 
-    // Preview the episode result without changing the stored source or allowing guests to override it.
-    function showReadiness(group, reason) {
+    // Only the Episodes result controls source readiness.
+    function showReadiness(group, reason, hideReason = false) {
         if (group.dataset.smpSheet !== 'episodes') return;
         const form = group.closest('.smp-settings');
         form.querySelector('[data-smp-readiness]').replaceChildren(sheetPill(group, reason ? 'setup' : 'ready'));
-        form.querySelector('[data-smp-reason]').textContent = reason || '';
+        form.querySelector('[data-smp-reason]').textContent = hideReason ? '' : (reason || '');
+    }
+
+    // Keep each icon and its accessible name in sync, including before a response.
+    function markColumn(row, state) {
+        const mark = row.querySelector('[data-smp-result]');
+        mark.textContent = state === 'Unchecked' ? '⚪' : (state === 'Found' ? '✅' : '❌');
+        mark.setAttribute('aria-label', state);
     }
 
     // Only a public response can establish whether individual columns are present.
     function showSheet(group, data) {
         const status = group.querySelector('[data-smp-check-status]');
-        const fold = group.querySelector('details');
-        showReadiness(group, data.reason);
+        const count = group.querySelector('[data-smp-count]');
+        if (typeof data.public !== 'boolean' || (data.public && !Array.isArray(data.missing))) {
+            throw new Error('Could not check the sheet.');
+        }
+        showReadiness(group, data.reason, !data.public);
         if (!data.public) {
-            status.textContent = 'Public: no, set General access to Anyone with the link';
-            fold.open = true;
+            count.textContent = '';
+            status.textContent = '❌ Not public: set General access to Anyone with the link';
             return;
         }
-        status.textContent = 'Public: yes';
+        status.textContent = '✅ Public';
         const missing = new Set(data.missing);
         const rows = group.querySelectorAll('.smp-column');
-        group.querySelector('[data-smp-count]').textContent = (rows.length - missing.size) + ' of ' + rows.length + ' columns found';
+        count.textContent = (rows.length - missing.size) + ' of ' + rows.length + ' columns found';
         for (const row of rows) {
             const name = row.querySelector('[data-smp-name]').textContent;
-            const result = row.querySelector('[data-smp-result]');
-            result.replaceChildren(sheetPill(group, missing.has(name) ? 'missing' : 'found'));
-            if (row.hasAttribute('data-smp-required')) result.append(sheetPill(group, 'required'));
+            markColumn(row, missing.has(name) ? 'Missing' : 'Found');
         }
-        fold.open = missing.size > 0;
+    }
+
+    // Restore the Core label after a check, or leave the button disabled for a blank link.
+    function resetSheetButton(group, disabled = false) {
+        const button = group.querySelector('[data-smp-check-sheet]');
+        if (window.HexaWpCoreDynamicButton) window.HexaWpCoreDynamicButton.reset(button);
+        else button.querySelector('.hpc-dynamic-button-label').textContent = button.dataset.defaultLabel;
+        button.disabled = disabled;
     }
 
     // Ignore late responses after a paste, clear, retry or tab replacement.
@@ -68,11 +83,12 @@
             if (sheetRequests.get(group) === pending && group.isConnected) showSheet(group, data);
         } catch (error) {
             if (sheetRequests.get(group) !== pending || !group.isConnected) return;
-            group.querySelector('[data-smp-check-status]').textContent = error.message;
-            group.querySelector('details').open = true;
-            showReadiness(group, 'Check the episodes sheet.');
+            group.querySelector('[data-smp-count]').textContent = '';
+            group.querySelector('[data-smp-check-status]').textContent = error instanceof TypeError || error instanceof SyntaxError
+                ? 'Could not check the sheet. Try again.' : error.message;
+            showReadiness(group, 'Check the episodes sheet.', true);
         } finally {
-            if (sheetRequests.get(group) === pending) group.querySelector('[data-smp-check-sheet]').disabled = false;
+            if (sheetRequests.get(group) === pending) resetSheetButton(group);
         }
     }
 
@@ -84,16 +100,22 @@
         if (previous) clearTimeout(previous.timer);
         const pending = { link: link };
         sheetRequests.set(group, pending);
-        group.querySelector('[data-smp-check-sheet]').disabled = true;
-        group.querySelector('[data-smp-check-status]').textContent = link ? 'Checking…' : '';
-        group.querySelector('[data-smp-count]').textContent = '';
-        for (const result of group.querySelectorAll('[data-smp-result]')) result.replaceChildren();
+        // Summary: show progress for this link immediately, before the network call.
+        // Issue: retries left collapsed lists blank and the button still said Check again.
+        // Solution: reset only these marks and let the latest request restore the Core button.
+        group.querySelector('[data-smp-check-status]').textContent = '';
+        group.querySelector('[data-smp-count]').textContent = link ? 'Checking…' : '';
+        for (const row of group.querySelectorAll('.smp-column')) markColumn(row, 'Unchecked');
         if (!link) {
-            group.querySelector('details').open = false;
+            resetSheetButton(group, true);
             showReadiness(group, 'Add the episodes sheet link.');
             return;
         }
-        showReadiness(group, 'Checking episodes sheet…');
+        group.querySelector('details').open = true;
+        const button = group.querySelector('[data-smp-check-sheet]');
+        buttonStart(button, button.dataset.workingLabel);
+        if (!window.HexaWpCoreDynamicButton) button.querySelector('.hpc-dynamic-button-label').textContent = button.dataset.workingLabel;
+        showReadiness(group, 'Checking episodes sheet…', true);
         pending.timer = setTimeout(checkSheet, mode === 'edit' ? 250 : 0, group, pending, mode !== 'load');
     }
 

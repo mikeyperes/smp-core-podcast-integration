@@ -12,6 +12,7 @@ use Hexa\PluginCore\Fields\Renderer;
 use Hexa\PluginCore\Fields\Storage;
 use Hexa\PluginCore\Fields\Values;
 use Hexa\PluginCore\WpAdminComponents\CoreUi;
+use Hexa\PluginCore\WpAdminComponents\DynamicButton;
 use SMP\Podcast\Config;
 use SMP\Podcast\EpisodeSources\EpisodeSource;
 use SMP\Podcast\EpisodeSources\GoogleSheet;
@@ -115,10 +116,7 @@ final class SettingsTab implements ModuleInterface {
         if ( $source instanceof GoogleSheet ) {
             $main = '<div class="smp-settings-note" data-smp-reason>' . esc_html( (string) $reason ) . '</div>'
                 . '<template data-smp-pill="ready">' . CoreUi::pill( 'Ready', 'success' ) . '</template>'
-                . '<template data-smp-pill="setup">' . CoreUi::pill( 'Setup needed', 'warning' ) . '</template>'
-                . '<template data-smp-pill="found">' . CoreUi::pill( 'Found', 'success' ) . '</template>'
-                . '<template data-smp-pill="missing">' . CoreUi::pill( 'Missing', 'warning' ) . '</template>'
-                . '<template data-smp-pill="required">' . CoreUi::pill( 'Required', 'warning' ) . '</template>';
+                . '<template data-smp-pill="setup">' . CoreUi::pill( 'Setup needed', 'warning' ) . '</template>';
         }
         $advanced = '';
         foreach ( $source->fields() as $definition ) {
@@ -131,9 +129,15 @@ final class SettingsTab implements ModuleInterface {
                 $steps = $sheet ? '<ol class="smp-share-steps"><li>Open the sheet, click Share.</li>'
                     . '<li>Set General access to: Anyone with the link, Viewer.</li>'
                     . '<li>Paste the sheet link here.</li></ol>' : '';
-                $check = $sheet ? '<button type="button" class="hpc-button secondary" data-smp-check-sheet disabled>Check again</button>'
-                    . '<div role="status"><div data-smp-check-status></div><div data-smp-count></div></div>' : '';
-                $html = '<div class="smp-mapped-field"' . $marker . '>' . $steps . $html . $check . $this->columns( $list ) . '</div>';
+                $check = $sheet ? DynamicButton::render( [
+                    'label' => 'Check again',
+                    'working_label' => 'Checking…',
+                    'class' => 'hpc-button secondary',
+                    'disabled' => true,
+                    'attrs' => [ 'data-smp-check-sheet' => true ],
+                    'render_assets' => false, // The dashboard loads Core buttons for direct and AJAX tabs.
+                ] ) . '<div role="status" aria-atomic="true"><div data-smp-count></div><div data-smp-check-status></div></div>' : '';
+                $html = '<div class="smp-mapped-field"' . $marker . '>' . $steps . $html . $check . $this->columns( $list, $sheet ) . '</div>';
             }
             if ( ! empty( $this->fields[ $key ]['field']['advanced'] ) ) {
                 $advanced .= $html;
@@ -149,17 +153,22 @@ final class SettingsTab implements ModuleInterface {
     }
 
     /** Render the source's exact column names without creating any form values. */
-    private function columns( array $list ): string {
+    private function columns( array $list, bool $sheet ): string {
         // Summary: show the provider's fixed first-row names as text.
         // Issue: header inputs suggested that an administrator could change the import contract.
         // Solution: only the sheet link is editable, and checks decorate these read-only rows.
+        // Summary: keep the requirement visible independently of the live result.
+        // Issue: resetting the old result removed the Required pill until a public response arrived.
+        // Solution: render the requirement once and update only the leading mark on each check.
+        $mark = $sheet ? '<span data-smp-result role="img" aria-label="Unchecked">⚪</span>' : '';
         $body = '';
         foreach ( $list['columns'] as $name => $required ) {
-            $body .= '<li class="smp-column"' . ( $required ? ' data-smp-required' : '' ) . '>'
-                . '<span data-smp-name>' . esc_html( $name ) . '</span><span data-smp-result></span></li>';
+            $body .= '<li class="smp-column">' . $mark . '<span data-smp-name>' . esc_html( $name ) . '</span>'
+                . ( $required && $sheet ? CoreUi::pill( 'Required', 'warning' ) : '' ) . '</li>';
         }
         return CoreUi::collapsible( [
             'title' => $list['title'],
+            'open' => $sheet,
             'body_html' => '<ul class="smp-columns">' . $body . '</ul>',
             'query_state' => false,
         ] );

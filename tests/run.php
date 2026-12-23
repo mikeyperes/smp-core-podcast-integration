@@ -390,6 +390,10 @@ foreach ( SMP\Podcast\EpisodeSources\Registry::all() as $source ) {
 $sheet_source = new SMP\Podcast\EpisodeSources\GoogleSheet();
 $maps = $sheet_source->column_maps();
 [ $episodes, $guests ] = array_values( $maps );
+check( 'Episodes sheet link' === $source_fields['episode']['sub_fields'][0]['label']
+    && 'Hosts sheet link' === $source_fields['profiles']['sub_fields'][0]['label']
+    && 'Host columns' === $guests['title'] && 'profiles_google_sheet_profiles' === $guests['option']
+    && 'guests' === $guests['id'], 'Hosts changes only the displayed labels' );
 check( array_keys( $maps ) === array_slice( $sheet_fields, 0, 2 ), 'column folds follow their existing sheet link fields' );
 check( 34 === count( $episodes['columns'] ) && 27 === count( $guests['columns'] ), 'all episode and guest columns are declared once' );
 check( [ 'title', 'Audio File' ] === array_keys( array_filter( $episodes['columns'] ) )
@@ -424,7 +428,26 @@ check( ! $result['public'] && ! isset( $result['missing'] ) && $result['reason']
 check( null === $sheet_checker::cached( 'episodes', $sheet_input['link'] . '#gid=7' ), 'a changed sheet tab cannot reuse the other result' );
 check( [] === $sheet_checker::compare( $guests['columns'], array_keys( $guests['columns'] ) )['missing']
     && 27 === count( $sheet_checker::compare( $guests['columns'], [] )['missing'] ), 'complete and blank guest rows report exact counts' );
-unset( $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'], $GLOBALS['sheet_cache'], $GLOBALS['test_options']['option_podcast_episode_google_sheet_posts'] );
+// Simulate fixing a header between two presses without touching either real sheet.
+foreach ( $maps as $map ) {
+    $option = 'option_podcast_' . $map['option'];
+    $headers = array_keys( $map['columns'] );
+    $first = array_shift( $headers );
+    $input = [ 'sheet' => $map['id'], 'link' => $sheet_input['link'], 'refresh' => '1' ];
+    foreach ( [ 'saved', 'unsaved' ] as $mode ) {
+        $GLOBALS['test_options'][ $option ] = 'saved' === $mode ? $input['link'] : '';
+        $GLOBALS['sheet_cache'] = [];
+        $before = $GLOBALS['sheet_fetches'];
+        $GLOBALS['sheet_response'] = [ 'status' => 200, 'content-type' => 'text/csv', 'body' => implode( ',', $headers ) ];
+        $prior = $sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $input ) );
+        $GLOBALS['sheet_response']['body'] = $first . ',' . $GLOBALS['sheet_response']['body'];
+        $next = $sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $input ) );
+        check( $before + 2 === $GLOBALS['sheet_fetches'] && [ $first ] === $prior['missing'] && [] === $next['missing']
+            && ( 'saved' === $mode ) === ! empty( $GLOBALS['sheet_cache'] ), $map['title'] . ' refetch on both presses, ' . $mode );
+    }
+    unset( $GLOBALS['test_options'][ $option ] );
+}
+unset( $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'], $GLOBALS['sheet_cache'] );
 check( [ 'name', 'Title, role', 'Photo' ] === SMP\Podcast\EpisodeSources\SheetHeaders::parse( "\xEF\xBB\xBFname,\"Title, role\", Photo ,\r\nother,data,ignored" ), 'CSV check reads only the first record and handles BOM and quotes' );
 check( 'https://docs.google.com/spreadsheets/d/example/export?format=csv&range=1:1&gid=42' === SMP\Podcast\EpisodeSources\SheetHeaders::export_url( 'https://docs.google.com/spreadsheets/d/example/edit?usp=sharing#gid=42' ), 'public export is limited to the selected sheet and first row' );
 $rejected = false;

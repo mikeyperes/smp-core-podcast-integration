@@ -102,7 +102,7 @@ final class PodcastOptionsFieldGroup {
                     'sub_fields'    => array(
                         array(
                             'key'           => 'field_68490cabe879f',
-                            'label'         => 'Guests sheet link',
+                            'label'         => 'Hosts sheet link',
                             'name'          => 'google_sheet_profiles',
                             'type'          => 'text',
                             'instructions'  => '',

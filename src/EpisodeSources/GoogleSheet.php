@@ -62,7 +62,7 @@ final class GoogleSheet implements MappedSource {
     public function column_maps(): array {
         return [
             'field_68490cabe88f' => [ 'id' => 'episodes', 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
-            'field_68490cabe879f' => [ 'id' => 'guests', 'option' => 'profiles_google_sheet_profiles', 'title' => 'Guest columns', 'columns' => SheetColumns::GUESTS ],
+            'field_68490cabe879f' => [ 'id' => 'guests', 'option' => 'profiles_google_sheet_profiles', 'title' => 'Host columns', 'columns' => SheetColumns::GUESTS ],
         ];
     }
 

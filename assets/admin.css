@@ -174,7 +174,7 @@
 .smp-settings .smp-columns { list-style: none; margin: 0; }
 .smp-settings .smp-column { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; padding: 9px 0; overflow-wrap: anywhere; }
 .smp-settings .smp-column + .smp-column { border-top: 1px solid var(--smp-line); }
-.smp-settings [data-smp-result] { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.smp-settings [data-smp-result] { flex: 0 0 1.5em; text-align: center; line-height: 1; }
 .smp-settings :is([data-smp-check-status], [data-smp-count]):not(:empty) { margin-top: 8px; }
 .smp-settings [data-smp-reason]:empty { display: none; }
 .smp-settings .smp-mapped-field > .hpc-section > .hpc-section-body { padding: 4px 16px; }
