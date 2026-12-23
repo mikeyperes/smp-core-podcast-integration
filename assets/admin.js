@@ -16,6 +16,72 @@
         }
     });
 
+    // Keep each check local to its sheet, even when the dashboard loads the form over AJAX.
+    const sheetRequests = new WeakMap();
+
+    // Remove outdated per-row results while a new comparison is pending.
+    function clearResults(group) {
+        group.querySelectorAll('[data-smp-result]').forEach(function (result) {
+            result.replaceChildren();
+        });
+    }
+
+    // Reveal a required field before the browser moves focus to it on Save.
+    document.addEventListener('invalid', function (event) {
+        const fold = event.target.closest('.smp-settings .smp-mapped-field details');
+        if (fold) fold.open = true;
+    }, true);
+
+    // Invalidate old results as soon as the link or any editable header changes.
+    document.addEventListener('input', function (event) {
+        const group = event.target.closest('.smp-settings .smp-mapped-field');
+        const button = group && group.querySelector('[data-smp-check-sheet]');
+        if (!button) return;
+        sheetRequests.delete(group);
+        group.querySelector('[data-smp-check-status]').textContent = '';
+        clearResults(group);
+        button.disabled = !group.querySelector('input[type="text"]').value.trim();
+    });
+
+    // Compare the current header inputs without posting the form or importing any records.
+    document.addEventListener('click', async function (event) {
+        const button = event.target.closest('.smp-settings [data-smp-check-sheet]');
+        if (!button || button.disabled) return;
+        const group = button.closest('.smp-mapped-field');
+        const link = group.querySelector('input[type="text"]').value.trim();
+        const status = group.querySelector('[data-smp-check-status]');
+        const pending = request({
+            action: 'smp_core_podcast_integration_check_sheet',
+            nonce: window.smpPodcastAdmin.nonce,
+            link: link
+        });
+        sheetRequests.set(group, pending);
+        button.disabled = true;
+        status.textContent = 'Checking…';
+        clearResults(group);
+        try {
+            const data = await pending;
+            if (sheetRequests.get(group) !== pending) return;
+            const headers = new Set(data.headers);
+            group.querySelectorAll('.smp-column').forEach(function (row) {
+                const found = headers.has(row.querySelector('input').value.trim());
+                const pill = document.createElement('span');
+                pill.className = 'hpc-pill ' + (found ? 'success' : 'warning');
+                pill.textContent = found ? 'Found' : 'Missing';
+                row.querySelector('[data-smp-result]').replaceChildren(pill);
+            });
+            status.textContent = '';
+        } catch (error) {
+            if (sheetRequests.get(group) === pending) status.textContent = error.message;
+        } finally {
+            if (sheetRequests.get(group) === pending) {
+                sheetRequests.delete(group);
+                button.disabled = false;
+            }
+        }
+    });
+
+    // Reuse the dashboard's authenticated request and error handling for all read and save actions.
     function request(data) {
         var body = new URLSearchParams();
         Object.keys(data).forEach(function (key) {

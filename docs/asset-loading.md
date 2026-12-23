@@ -16,6 +16,15 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ## Admin
 
+The 3.11.0 settings layout and sheet checks use the existing dashboard-only admin.css and admin.js handles. The change and input handlers require the podcast settings form, including when WordPress loads the tab by AJAX. A check requires an explicit button click and runs under the dashboard nonce and capability.
+
+| Page | 3.10.0 | 3.11.0 |
+| --- | --- | --- |
+| Home | home-interactions.css and .js | Same |
+| Article without media | None | None |
+| Podcast page without media controls | None | None |
+| Podcast Settings | admin.css and .js | Same |
+
 The settings tab uses only the plugin's existing `admin.css` and `admin.js`. The delegated change handler disables hidden source fieldsets so their values are not submitted. Core loads WordPress media and its delegated field controls once on the plugin dashboard, including when another tab opens first.
 
 In 3.9.1 and 3.10.0 the homepage, articles and podcast pages load neither admin asset. Existing front-end features keep their own loading rules.

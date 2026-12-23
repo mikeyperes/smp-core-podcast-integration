@@ -367,6 +367,38 @@ foreach ( [ 'episode', 'profiles' ] as $group ) {
 foreach ( SMP\Podcast\EpisodeSources\Registry::all() as $source ) {
     check( str_word_count( $source->description() ) <= 8, 'source card line stays short: ' . $source->id() );
 }
+// Exercise the same maps the form renders and saves, without touching a live site's options.
+$sheet_source = new SMP\Podcast\EpisodeSources\GoogleSheet();
+$maps = $sheet_source->column_maps();
+[ $episodes, $guests ] = array_values( $maps );
+check( array_keys( $maps ) === array_slice( $sheet_fields, 0, 2 ), 'column folds follow their existing sheet link fields' );
+check( 34 === count( $episodes['columns'] ) && 27 === count( $guests['columns'] ), 'all episode and guest columns are declared once' );
+check( [ 'title', 'Audio File' ] === array_values( array_column( array_filter( $episodes['columns'], static fn( $row ) => ! empty( $row[2] ) ), 1 ) )
+    && [ 'name' ] === array_values( array_column( array_filter( $guests['columns'], static fn( $row ) => ! empty( $row[2] ) ), 1 ) ), 'only Title, Audio file and Name are required' );
+$episode_map = SMP\Podcast\EpisodeSources\SourceSettings::map_option( $sheet_source, $episodes );
+$guest_map = SMP\Podcast\EpisodeSources\SourceSettings::map_option( $sheet_source, $guests );
+$GLOBALS['test_options'][ $episode_map ] = [ 'audio' => 'Recording' ];
+$map_input = [
+    SMP\Podcast\EpisodeSources\SourceSettings::KEY => 'google-sheet',
+    $episode_map => [ 'post_title' => ' <b>Heading</b> ', 'unknown' => 'ignored' ],
+    $guest_map => [ 'post_title' => '8', 'host' => '' ],
+];
+check( [ $episode_map => [ 'audio' => 'Recording', 'post_title' => 'Heading' ], $guest_map => [ 'post_title' => '8', 'host' => '' ] ]
+    === SMP\Podcast\EpisodeSources\SourceSettings::submitted_maps( $map_input ), 'one sanitized map per sheet preserves omitted fields and excludes unknown inputs' );
+$map_input[ SMP\Podcast\EpisodeSources\SourceSettings::KEY ] = 'website';
+check( [] === SMP\Podcast\EpisodeSources\SourceSettings::submitted_maps( $map_input ), 'Website saves leave inactive maps alone' );
+check( [ 'name', 'Title, role', 'Photo' ] === SMP\Podcast\EpisodeSources\SheetHeaders::parse( "\xEF\xBB\xBFname,\"Title, role\", Photo ,\r\nother,data,ignored" ), 'CSV check reads only the first record and handles BOM and quotes' );
+check( 'https://docs.google.com/spreadsheets/d/example/export?format=csv&range=1:1&gid=42' === SMP\Podcast\EpisodeSources\SheetHeaders::export_url( 'https://docs.google.com/spreadsheets/d/example/edit?usp=sharing#gid=42' ), 'public export is limited to the selected sheet and first row' );
+$rejected = false;
+try {
+    SMP\Podcast\EpisodeSources\SheetHeaders::export_url( 'https://docs.google.com.example.test/spreadsheets/d/example/edit' );
+} catch ( Hexa\PluginCore\WpAdminAjax\AjaxFailure $error ) {
+    $rejected = true;
+}
+check( $rejected, 'sheet checks reject unrelated hosts' );
+$settings_css = (string) file_get_contents( $root . '/assets/admin.css' );
+check( str_contains( $settings_css, '.smp-settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); }' )
+    && ! preg_match( '/\.smp-settings-grid\s*\{[^}]*repeat\(/', $settings_css ), 'Settings use a single full-width track' );
 $platform_fields = $source_fields['podcast_urls']['sub_fields'];
 check( 21 === count( $platform_fields ) && 20 === count( array_column( $platform_fields, 'key', 'name' ) ) && 'field_68490cabe809f' === array_column( $platform_fields, 'key', 'name' )['listen_notes'], 'each platform link has one input' );
 check( SMP\Podcast\Settings\PodcastSettings::is_link( 'https://open.spotify.com/show/1' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( '#' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'rss' ), 'placeholders do not count as links' );

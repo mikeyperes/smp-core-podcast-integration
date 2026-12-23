@@ -13,6 +13,9 @@ use Hexa\PluginCore\Fields\Storage;
 use Hexa\PluginCore\Fields\Values;
 use Hexa\PluginCore\WpAdminComponents\CoreUi;
 use SMP\Podcast\Config;
+use SMP\Podcast\EpisodeSources\EpisodeSource;
+use SMP\Podcast\EpisodeSources\GoogleSheet;
+use SMP\Podcast\EpisodeSources\MappedSource;
 use SMP\Podcast\EpisodeSources\Registry;
 use SMP\Podcast\EpisodeSources\SourceSettings;
 use SMP\Podcast\Fields\PodcastOptionsFieldGroup;
@@ -50,7 +53,12 @@ final class SettingsTab implements ModuleInterface {
         if ( $group ) {
             // Core validates every value first and stops here, before anything is stored.
             $context = Storage::context( PodcastSettings::OPTIONS_POST_ID );
-            Form::save( [ $group ], $context, Renderer::posted() );
+            $input = Renderer::posted();
+            $maps = SourceSettings::submitted_maps( $input );
+            Form::save( [ $group ], $context, $input );
+            foreach ( $maps as $option => $values ) {
+                update_option( $option, $values, false );
+            }
             Hooks::action( 'save_post', Storage::acf_id( $context ) );
         }
         $storage = $_POST[ self::STORAGE ] ?? '';
@@ -87,7 +95,7 @@ final class SettingsTab implements ModuleInterface {
         foreach ( Registry::all() as $id => $source ) {
             $reason = $source->unavailable_reason();
             $cards .= $this->choice( $this->fields[ SourceSettings::KEY ]['input'], $id, $source->label(), $source->description(), $selected === $id, $this->readiness( $reason ) );
-            $panels .= $this->source_panel( $id, $source->fields(), $reason, $selected === $id );
+            $panels .= $this->source_panel( $source, $reason, $selected === $id );
         }
         // A disabled provider stays selected, so saving the tab cannot switch sources by accident.
         if ( ! isset( Registry::all()[ $selected ] ) ) {
@@ -99,15 +107,19 @@ final class SettingsTab implements ModuleInterface {
     /**
      * Group one source's fields. A disabled fieldset is never submitted, so the
      * other sources keep their stored values.
-     *
-     * @param array<int,string|array<string,mixed>> $definitions
      */
-    private function source_panel( string $id, array $definitions, ?string $reason, bool $active ): string {
+    private function source_panel( EpisodeSource $source, ?string $reason, bool $active ): string {
+        $id = $source->id();
+        $maps = $source instanceof MappedSource ? $source->column_maps() : [];
         $main = null === $reason ? '' : '<p class="smp-settings-note">' . esc_html( $reason ) . '</p>';
         $advanced = '';
-        foreach ( $definitions as $definition ) {
+        foreach ( $source->fields() as $definition ) {
             $key = is_array( $definition ) ? (string) ( $definition['key'] ?? '' ) : $definition;
             $html = $this->field( $key );
+            if ( '' !== $html && isset( $maps[ $key ] ) ) {
+                $html = '<div class="smp-mapped-field">' . $html
+                    . $this->columns( $source, $maps[ $key ], $this->fields[ $key ]['value'] ) . '</div>';
+            }
             if ( ! empty( $this->fields[ $key ]['field']['advanced'] ) ) {
                 $advanced .= $html;
             } else {
@@ -121,6 +133,33 @@ final class SettingsTab implements ModuleInterface {
             . '<div class="smp-settings-grid">' . $main . '</div>' . $advanced . '</fieldset>';
     }
 
+    /** Render editable headers under their source field and keep the sheet check separate from Save. */
+    private function columns( MappedSource $source, array $map, mixed $link ): string {
+        $option = SourceSettings::map_option( $source, $map );
+        $values = (array) get_option( $option, [] );
+        $body = '';
+        if ( $source instanceof GoogleSheet ) {
+            $disabled = '' === trim( (string) $link ) ? ' disabled' : '';
+            $body = '<button type="button" class="hpc-button secondary" data-smp-check-sheet' . $disabled . '>Check sheet</button>'
+                . '<span role="status" data-smp-check-status></span>';
+        }
+        foreach ( $map['columns'] as $key => $row ) {
+            $name = Renderer::INPUT . '[' . $option . '][' . $key . ']';
+            $value = $values[ $key ] ?? $row[1];
+            $required = ! empty( $row[2] ) ? CoreUi::pill( 'Required', 'warning' ) : '';
+            $body .= '<label class="smp-column"><span class="hexa-field-label">' . esc_html( $row[0] ) . ' ' . $required
+                . ' <span data-smp-result aria-live="polite"></span></span>'
+                . '<input type="text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"'
+                . ( $required ? ' required' : '' ) . '></label>';
+        }
+        return CoreUi::collapsible( [
+            'title' => $map['title'],
+            'meta_html' => CoreUi::pill( count( $map['columns'] ) . ' columns' ),
+            'body_html' => $body,
+            'query_state' => false,
+        ] );
+    }
+
     /** Offer both storage choices with a warning the script shows on a change. */
     private function storage(): string {
         $current = PodcastSettings::content_type();
@@ -130,7 +169,7 @@ final class SettingsTab implements ModuleInterface {
             . '<p class="smp-settings-warning" data-smp-storage-warning role="status" hidden>Existing episodes will not be moved.</p>';
     }
 
-    /** Show the host in use beside the picker that sets it. */
+    /** Show the host in use above the picker that sets it. */
     private function host(): string {
         $id = PodcastSettings::default_host_id();
         $current = $id
@@ -163,7 +202,7 @@ final class SettingsTab implements ModuleInterface {
         );
     }
 
-    /** Wrap a row of choice cards in a named group for screen readers. */
+    /** Wrap a stack of choice cards in a named group for screen readers. */
     private function choices( string $label, string $cards, string $marker ): string {
         return '<fieldset class="smp-choices" ' . $marker . '><legend>' . esc_html( $label ) . '</legend><div class="smp-settings-grid">' . $cards . '</div></fieldset>';
     }

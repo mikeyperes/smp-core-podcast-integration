@@ -6,7 +6,7 @@ namespace SMP\Podcast\EpisodeSources;
 use SMP\Podcast\Settings\PodcastSettings;
 
 /** Keeps both spreadsheet fields in their original groups and storage locations. */
-final class GoogleSheet implements EpisodeSource {
+final class GoogleSheet implements MappedSource {
     public const ID = 'google-sheet';
 
     /** Supply the stored identifier for manual imports. */
@@ -54,6 +54,14 @@ final class GoogleSheet implements EpisodeSource {
     /** Show both links with the sharing note, then the import files under Advanced. */
     public function fields(): array {
         return [ 'field_68490cabe88f', 'field_68490cabe879f', 'field_import_settings_message', 'field_import_settings_episode', 'field_import_settings_profiles' ];
+    }
+
+    /** Place each editable map immediately after the link it describes. */
+    public function column_maps(): array {
+        return [
+            'field_68490cabe88f' => [ 'id' => 'episodes', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
+            'field_68490cabe879f' => [ 'id' => 'guests', 'title' => 'Guest columns', 'columns' => SheetColumns::GUESTS ],
+        ];
     }
 
     /** WP All Import already owns the manual workflow and all of its hooks. */

@@ -117,7 +117,7 @@
     width: 100%;
 }
 
-.smp-settings { display: grid; gap: 16px; }
+.smp-settings { gap: 16px; }
 .smp-settings [hidden] { display: none; }
 .smp-settings .hpc-card { padding: 22px 24px; }
 .smp-settings .hpc-card > h3 { font-size: 17px; margin: 0 0 16px; }
@@ -125,7 +125,22 @@
 .smp-settings .hpc-section > summary { font-size: 17px; font-weight: 600; padding: 18px 24px; }
 .smp-settings .hpc-section-body { padding: 22px 24px 8px; }
 .smp-settings fieldset { border: 0; margin: 0; padding: 0; }
-.smp-settings-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Summary: Stack every settings control across the available card width.
+ * Issue: The shared two-column rule split source, storage, host, advanced and link controls on desktop.
+ * Solution: Use one flexible track at every width and let fields shrink inside narrow WordPress screens.
+ * Test: Settings use a single full-width track in tests/run.php.
+ */
+.smp-settings,
+.smp-settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+.smp-settings-grid { gap: 14px; }
+.smp-settings :is(fieldset, .hexa-field, .smp-mapped-field, .smp-column, .smp-choice, .smp-choice-text) { min-width: 0; }
+.smp-settings .hexa-field,
+.smp-settings .smp-choice,
+.smp-settings :is(input[type="text"], input[type="url"], input[type="file"], select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; }
+.smp-settings .smp-mapped-field > .hpc-section { margin-top: 12px; }
+.smp-settings .smp-column { display: block; margin-bottom: 16px; }
+.smp-settings [data-smp-check-status] { display: block; margin-bottom: 16px; }
+.smp-settings .smp-choice { flex-wrap: wrap; }
 .smp-settings .hexa-field { margin: 0 0 6px; }
 .smp-settings .smp-settings-source { margin-top: 18px; }
 .smp-choices > legend,
@@ -368,6 +383,9 @@
 }
 
 @media (max-width: 782px) {
+    .smp-settings .smp-mapped-field .hpc-section > summary { flex-wrap: wrap; gap: 8px; padding: 14px; }
+    .smp-settings .smp-mapped-field .hpc-section-body { padding: 14px 14px 0; }
+
     .smp-podcast-header {
         align-items: flex-start;
         flex-direction: column;
@@ -386,7 +404,6 @@
         grid-template-columns: 1fr;
     }
 
-    .smp-settings-grid,
     .smp-podcast-toggle-grid,
     .smp-podcast-field-grid {
         grid-template-columns: 1fr;
