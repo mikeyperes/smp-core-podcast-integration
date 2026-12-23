@@ -17,7 +17,7 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 ## Features
 
 ### Podcast dashboard layout
-- **Does** Overview figures, cards, recent items, player settings and operation results each use a full row at every screen width. Checkboxes stay with their labels. Shared Hexa WP Core panels keep their own layout.
+- **Does** Overview figures, cards, recent items, player settings and operation results each use a full row at every screen width. Checkboxes stay with their labels. Podcast output inside Shortcodes previews stacks in admin only. Shared Hexa WP Core panels keep their own layout.
 - **Use** Open Settings → Scale My Podcast. The layout applies automatically.
 - **Code** [Dashboard](src/Admin/Dashboard.php) and [admin styles](assets/admin.css).
 

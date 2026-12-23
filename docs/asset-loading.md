@@ -16,9 +16,9 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ## Admin
 
-The single-column dashboard in 3.11.1 changes only the existing admin stylesheet and Overview markup. The asset list stays the same as in 3.11.0.
+The single-column dashboard in 3.11.1 and 3.11.2 changes only the existing admin stylesheet and Overview markup. Podcast examples use the dashboard stylesheet inside the Shortcodes panel. The asset list stays the same as in 3.11.0.
 
-| Screen | 3.11.0 | 3.11.1 |
+| Screen | 3.11.0 | 3.11.1 and 3.11.2 |
 | --- | --- | --- |
 | Home | home-interactions.css and .js | Same |
 | Article without media | None | None |

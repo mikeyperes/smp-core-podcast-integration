@@ -93,6 +93,24 @@
     margin: 0 0 15px;
 }
 
+/* Summary: Stack podcast output inside the Shortcodes examples.
+ * Issue: The subject table, figures and profile lists can still form columns within a Core preview.
+ * Solution: Target only podcast markup in admin previews so Core and visitor layouts stay independent.
+ * Test: Podcast previews stack their own content in tests/run.php.
+ */
+.smp-podcast-dashboard .hpc-shortcode-rendered :is(
+    .smp-podcast-table-wrap :is(table, caption, thead, tbody, tr, th, td),
+    .smp-podcast-metrics > li > :is(b, span),
+    .smp-podcast-user-grid,
+    .smp-podcast-profile-grid,
+    .display_single_episode_hosts .shortcode,
+    .mpp-episode-platforms > a,
+    .shortcode_article_guests > a,
+    .shortcode_podcast_hosts > a
+) {
+    display: block;
+}
+
 .smp-podcast-metrics article {
     background: var(--smp-surface);
     border: 1px solid var(--smp-line);

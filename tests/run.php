@@ -405,6 +405,9 @@ foreach ( [ 'metrics', 'playback-form', 'toggle-grid', 'field-grid', 'operation-
     preg_match_all( '/' . $selector . '\s*(?=[,{])[^{}]*\{[^}]*grid-template-columns:\s*([^;]+);/', $settings_css, $tracks );
     check( [ 'minmax(0, 1fr)' ] === $tracks[1], 'Dashboard groups use one full-width track: ' . $group );
 }
+check( str_contains( $settings_css, '.smp-podcast-dashboard .hpc-shortcode-rendered' )
+    && str_contains( $settings_css, '.smp-podcast-table-wrap :is(table, caption, thead, tbody, tr, th, td)' )
+    && str_contains( $settings_css, '.smp-podcast-profile-grid' ), 'Podcast previews stack their own content' );
 $dashboard = (string) file_get_contents( $root . '/src/Admin/Dashboard.php' );
 check( str_contains( $dashboard, '<div class="hpc-stack">' ) && ! str_contains( $dashboard, 'hpc-grid two' ), 'Overview uses the Core stack for its cards' );
 $platform_fields = $source_fields['podcast_urls']['sub_fields'];
