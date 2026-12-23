@@ -43,24 +43,26 @@ final class GoogleSheet implements MappedSource {
         return '' !== self::link( $name );
     }
 
-    /** Name the next missing step. Guest profiles are optional. */
+    /** Use only the saved episode result for discovery, without contacting Google during init. */
     public function unavailable_reason(): ?string {
-        if ( ! self::linked( 'episode_google_sheet_posts' ) ) {
+        $link = self::link( 'episode_google_sheet_posts' );
+        if ( '' === $link ) {
             return 'Add the episodes sheet link.';
         }
-        return class_exists( 'PMXI_Plugin' ) ? null : 'Turn on WP All Import.';
+        $result = SheetHeaders::cached( 'episodes', $link );
+        return $result ? $result['reason'] : 'Check the episodes sheet.';
     }
 
-    /** Show both links with the sharing note, then the import files under Advanced. */
+    /** Show both links with sharing steps, then the import files under Advanced. */
     public function fields(): array {
-        return [ 'field_68490cabe88f', 'field_68490cabe879f', 'field_import_settings_message', 'field_import_settings_episode', 'field_import_settings_profiles' ];
+        return [ 'field_68490cabe88f', 'field_68490cabe879f', 'field_import_settings_episode', 'field_import_settings_profiles' ];
     }
 
-    /** Place each editable map immediately after the link it describes. */
+    /** Place each fixed list immediately after the link it describes. */
     public function column_maps(): array {
         return [
-            'field_68490cabe88f' => [ 'id' => 'episodes', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
-            'field_68490cabe879f' => [ 'id' => 'guests', 'title' => 'Guest columns', 'columns' => SheetColumns::GUESTS ],
+            'field_68490cabe88f' => [ 'id' => 'episodes', 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
+            'field_68490cabe879f' => [ 'id' => 'guests', 'option' => 'profiles_google_sheet_profiles', 'title' => 'Guest columns', 'columns' => SheetColumns::GUESTS ],
         ];
     }
 

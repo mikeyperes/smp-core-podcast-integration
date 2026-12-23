@@ -22,11 +22,12 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 - **Code** [Dashboard](src/Admin/Dashboard.php) and [admin styles](assets/admin.css).
 
 ### Podcast settings and sheet columns
-- **Does** The source, storage, host, advanced fields and podcast links each stack in a single column. The Google Sheet source adds closed Episode columns and Guest columns sections under their respective links. Each row has an editable header name.
-- **Switch** Go to Settings → Scale My Podcast → Podcast Settings → Google Sheet. Open a section and edit its headers. Title and Audio file are required for episodes. Name is required for guests.
-- **Use** Enter a public Google Sheets link and choose Check sheet. This reads the selected tab's first CSV row and compares trimmed, case-sensitive header names with the current inputs. It works before Save. No setting or content changes during a check. Save stores one map per sheet in `smp_core_podcast_integration_google_sheet_episodes_columns` and `smp_core_podcast_integration_google_sheet_guests_columns`. Website retains both maps. No importer consumes these maps yet.
-- **Extend** A source can implement [MappedSource](src/EpisodeSources/MappedSource.php) instead of EpisodeSource. Return `column_maps()` keyed by an existing field key from `fields()`. Each entry supplies a stable `id`, a fold `title` and `columns` keyed by stable field ID. A row is `[label, default header, required (optional)]`. The shared form renders and saves these definitions. Only Google Sheet offers the CSV check. Existing providers need no changes.
-- **Code** [Default headers](src/EpisodeSources/SheetColumns.php), [header check](src/EpisodeSources/SheetHeaders.php) and [settings form](src/Admin/SettingsTab.php).
+- **Does** Settings stay in one column. Google Sheet lists 34 fixed episode headers and 27 guest headers. Version 3.12.0 retires both editable column options on an administrator visit.
+- **Switch** Go to Settings → Scale My Podcast → Podcast Settings → Google Sheet. Share each sheet with anyone who has the link as a Viewer, then paste each link.
+- **Use** The administrator check reads only row one of the selected tab. It verifies anonymous access before comparing trimmed, case-sensitive names. Missing headers open the list. Episodes need `title` and `Audio File` for Ready. Guests are optional and require `name` for their own check.
+- **Refresh** Saved links reuse their last result for one hour. Changing the link or choosing Check again refreshes the check. Unsaved previews write no settings or cache entries. No check imports records.
+- **Extend** Implement [MappedSource](src/EpisodeSources/MappedSource.php) with `column_maps()` keyed by the preceding field key. Each list supplies an `id`, a `title` and `columns` keyed by fixed header with a boolean required flag. Google Sheet also identifies the saved link option for each list.
+- **Code** [Fixed headers](src/EpisodeSources/SheetColumns.php), [header check](src/EpisodeSources/SheetHeaders.php) and [settings form](src/Admin/SettingsTab.php).
 
 ### Episode sources
 - **Does:** One source supplies incoming episodes. Google Sheet keeps the manual WP All Import workflow for episodes and guest profiles. It needs an episodes link and WP All Import to be ready. Website opens the normal New episode editor for the configured post type. Existing saves, feed generation, audio precedence and PowerPress sync continue independently.

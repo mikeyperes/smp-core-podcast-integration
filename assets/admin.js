@@ -16,69 +16,104 @@
         }
     });
 
-    // Keep each check local to its sheet, even when the dashboard loads the form over AJAX.
+    // Track the current link independently for each field, including AJAX-loaded tabs.
     const sheetRequests = new WeakMap();
 
-    // Remove outdated per-row results while a new comparison is pending.
-    function clearResults(group) {
-        group.querySelectorAll('[data-smp-result]').forEach(function (result) {
-            result.replaceChildren();
-        });
+    // Clone the Core-rendered badge so all result states use the dashboard's markup.
+    function sheetPill(group, state) {
+        return group.closest('[data-smp-source]').querySelector('[data-smp-pill="' + state + '"]').content.cloneNode(true);
     }
 
-    // Reveal a required field before the browser moves focus to it on Save.
-    document.addEventListener('invalid', function (event) {
-        const fold = event.target.closest('.smp-settings .smp-mapped-field details');
-        if (fold) fold.open = true;
-    }, true);
+    // Preview the episode result without changing the stored source or allowing guests to override it.
+    function showReadiness(group, reason) {
+        if (group.dataset.smpSheet !== 'episodes') return;
+        const form = group.closest('.smp-settings');
+        form.querySelector('[data-smp-readiness]').replaceChildren(sheetPill(group, reason ? 'setup' : 'ready'));
+        form.querySelector('[data-smp-reason]').textContent = reason || '';
+    }
 
-    // Invalidate old results as soon as the link or any editable header changes.
-    document.addEventListener('input', function (event) {
-        const group = event.target.closest('.smp-settings .smp-mapped-field');
-        const button = group && group.querySelector('[data-smp-check-sheet]');
-        if (!button) return;
-        sheetRequests.delete(group);
-        group.querySelector('[data-smp-check-status]').textContent = '';
-        clearResults(group);
-        button.disabled = !group.querySelector('input[type="text"]').value.trim();
-    });
-
-    // Compare the current header inputs without posting the form or importing any records.
-    document.addEventListener('click', async function (event) {
-        const button = event.target.closest('.smp-settings [data-smp-check-sheet]');
-        if (!button || button.disabled) return;
-        const group = button.closest('.smp-mapped-field');
-        const link = group.querySelector('input[type="text"]').value.trim();
+    // Only a public response can establish whether individual columns are present.
+    function showSheet(group, data) {
         const status = group.querySelector('[data-smp-check-status]');
-        const pending = request({
-            action: 'smp_core_podcast_integration_check_sheet',
-            nonce: window.smpPodcastAdmin.nonce,
-            link: link
-        });
-        sheetRequests.set(group, pending);
-        button.disabled = true;
-        status.textContent = 'Checking…';
-        clearResults(group);
-        try {
-            const data = await pending;
-            if (sheetRequests.get(group) !== pending) return;
-            const headers = new Set(data.headers);
-            group.querySelectorAll('.smp-column').forEach(function (row) {
-                const found = headers.has(row.querySelector('input').value.trim());
-                const pill = document.createElement('span');
-                pill.className = 'hpc-pill ' + (found ? 'success' : 'warning');
-                pill.textContent = found ? 'Found' : 'Missing';
-                row.querySelector('[data-smp-result]').replaceChildren(pill);
-            });
-            status.textContent = '';
-        } catch (error) {
-            if (sheetRequests.get(group) === pending) status.textContent = error.message;
-        } finally {
-            if (sheetRequests.get(group) === pending) {
-                sheetRequests.delete(group);
-                button.disabled = false;
-            }
+        const fold = group.querySelector('details');
+        showReadiness(group, data.reason);
+        if (!data.public) {
+            status.textContent = 'Public: no, set General access to Anyone with the link';
+            fold.open = true;
+            return;
         }
+        status.textContent = 'Public: yes';
+        const missing = new Set(data.missing);
+        const rows = group.querySelectorAll('.smp-column');
+        group.querySelector('[data-smp-count]').textContent = (rows.length - missing.size) + ' of ' + rows.length + ' columns found';
+        for (const row of rows) {
+            const name = row.querySelector('[data-smp-name]').textContent;
+            const result = row.querySelector('[data-smp-result]');
+            result.replaceChildren(sheetPill(group, missing.has(name) ? 'missing' : 'found'));
+            if (row.hasAttribute('data-smp-required')) result.append(sheetPill(group, 'required'));
+        }
+        fold.open = missing.size > 0;
+    }
+
+    // Ignore late responses after a paste, clear, retry or tab replacement.
+    async function checkSheet(group, pending, refresh) {
+        try {
+            const data = await request({
+                action: 'smp_core_podcast_integration_check_sheet',
+                nonce: window.smpPodcastAdmin.nonce,
+                sheet: group.dataset.smpSheet,
+                link: pending.link,
+                refresh: refresh ? '1' : '0'
+            });
+            if (sheetRequests.get(group) === pending && group.isConnected) showSheet(group, data);
+        } catch (error) {
+            if (sheetRequests.get(group) !== pending || !group.isConnected) return;
+            group.querySelector('[data-smp-check-status]').textContent = error.message;
+            group.querySelector('details').open = true;
+            showReadiness(group, 'Check the episodes sheet.');
+        } finally {
+            if (sheetRequests.get(group) === pending) group.querySelector('[data-smp-check-sheet]').disabled = false;
+        }
+    }
+
+    // Debounce typing, coalesce input/change, and bypass the saved result on edits and retries.
+    function queueSheet(group, mode) {
+        const link = group.querySelector('input[type="text"], input[type="url"]').value.trim();
+        const previous = sheetRequests.get(group);
+        if (previous && previous.link === link && mode !== 'retry') return;
+        if (previous) clearTimeout(previous.timer);
+        const pending = { link: link };
+        sheetRequests.set(group, pending);
+        group.querySelector('[data-smp-check-sheet]').disabled = true;
+        group.querySelector('[data-smp-check-status]').textContent = link ? 'Checking…' : '';
+        group.querySelector('[data-smp-count]').textContent = '';
+        for (const result of group.querySelectorAll('[data-smp-result]')) result.replaceChildren();
+        if (!link) {
+            group.querySelector('details').open = false;
+            showReadiness(group, 'Add the episodes sheet link.');
+            return;
+        }
+        showReadiness(group, 'Checking episodes sheet…');
+        pending.timer = setTimeout(checkSheet, mode === 'edit' ? 250 : 0, group, pending, mode !== 'load');
+    }
+
+    // Check both saved links once when Core mounts the form, including inactive source panels.
+    function initializeSheets(root) {
+        for (const group of root.querySelectorAll('.smp-settings [data-smp-sheet]')) queueSheet(group, 'load');
+    }
+
+    // A field can change by typing, pasting or a browser autocomplete selection.
+    function editSheet(event) {
+        const group = event.target.closest('.smp-settings [data-smp-sheet]');
+        if (group && event.target.matches('input')) queueSheet(group, 'edit');
+    }
+    document.addEventListener('input', editSheet);
+    document.addEventListener('change', editSheet);
+
+    // The retry is a non-submit button, independent of saving the settings form.
+    document.addEventListener('click', function (event) {
+        const button = event.target.closest('.smp-settings [data-smp-check-sheet]');
+        if (button && !button.disabled) queueSheet(button.closest('[data-smp-sheet]'), 'retry');
     });
 
     // Reuse the dashboard's authenticated request and error handling for all read and save actions.
@@ -269,7 +304,9 @@
         if (button && !button.disabled) savePlayback(button);
     });
 
+    // Core can deliver the settings form directly or through its host tab event.
+    initializeSheets(document);
     document.addEventListener('hexa-core-host-tab-loaded', function (event) {
-        var panel = event.detail && event.detail.panel ? event.detail.panel : null;
+        initializeSheets((event.detail && event.detail.panel) || document);
     });
 })();

@@ -170,8 +170,14 @@
 .smp-settings .smp-choice,
 .smp-settings :is(input[type="text"], input[type="url"], input[type="file"], select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; }
 .smp-settings .smp-mapped-field > .hpc-section { margin-top: 12px; }
-.smp-settings .smp-column { display: block; margin-bottom: 16px; }
-.smp-settings [data-smp-check-status] { display: block; margin-bottom: 16px; }
+.smp-settings .smp-share-steps { margin: 0 0 14px 20px; list-style: decimal; }
+.smp-settings .smp-columns { list-style: none; margin: 0; }
+.smp-settings .smp-column { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; padding: 9px 0; overflow-wrap: anywhere; }
+.smp-settings .smp-column + .smp-column { border-top: 1px solid var(--smp-line); }
+.smp-settings [data-smp-result] { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.smp-settings :is([data-smp-check-status], [data-smp-count]):not(:empty) { margin-top: 8px; }
+.smp-settings [data-smp-reason]:empty { display: none; }
+.smp-settings .smp-mapped-field > .hpc-section > .hpc-section-body { padding: 4px 16px; }
 .smp-settings .smp-choice { flex-wrap: wrap; }
 .smp-settings .hexa-field { margin: 0 0 6px; }
 .smp-settings .smp-settings-source { margin-top: 18px; }

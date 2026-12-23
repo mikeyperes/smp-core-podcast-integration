@@ -32,40 +32,17 @@ final class SourceSettings {
         return array_merge( [ $selector ], $additional, $fields );
     }
 
-    /** Namespace each map by provider so switching sources preserves all other maps. */
-    public static function map_option( MappedSource $source, array $map ): string {
-        return 'smp_core_podcast_integration_' . ( $source instanceof GoogleSheet ? 'google_sheet' : $source->id() ) . '_' . $map['id'] . '_columns';
-    }
-
-    /** Validate submitted headers before Core writes anything, ignoring inactive sources and unknown rows. */
-    public static function submitted_maps( array $input ): array {
-        $id = $input[ self::KEY ] ?? '';
-        $source = is_string( $id ) ? ( Registry::all()[ $id ] ?? null ) : null;
-        if ( ! $source instanceof MappedSource ) {
-            return [];
+    /** Remove only the superseded options on a normal administrator visit, never during a check. */
+    public static function retire_maps(): void {
+        if ( wp_doing_ajax() || ! current_user_can( \SMP\Podcast\Config::CAPABILITY ) ) {
+            return;
         }
-
-        $changes = [];
-        foreach ( $source->column_maps() as $map ) {
-            $option = self::map_option( $source, $map );
-            if ( ! isset( $input[ $option ] ) || ! is_array( $input[ $option ] ) ) {
-                continue;
+        foreach ( [ 'episodes', 'guests' ] as $kind ) {
+            $option = 'smp_core_podcast_integration_google_sheet_' . $kind . '_columns';
+            if ( false !== get_option( $option ) ) {
+                delete_option( $option );
             }
-            $values = (array) get_option( $option, [] );
-            foreach ( $map['columns'] as $key => $row ) {
-                $raw = $input[ $option ][ $key ] ?? null;
-                if ( ! is_string( $raw ) ) {
-                    continue;
-                }
-                $value = sanitize_text_field( $raw );
-                if ( '' === $value && ! empty( $row[2] ) ) {
-                    wp_die( esc_html( 'Enter a column name for ' . $row[0] . '.' ), '', [ 'response' => 400, 'back_link' => true ] );
-                }
-                $values[ $key ] = $value;
-            }
-            $changes[ $option ] = $values;
         }
-        return $changes;
     }
 
     /** Reject unknown submitted IDs while preserving a previously selected offline provider. */

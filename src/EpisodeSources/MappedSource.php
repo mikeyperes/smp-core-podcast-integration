@@ -3,8 +3,8 @@
 
 namespace SMP\Podcast\EpisodeSources;
 
-/** Optional extension for sources with editable field maps. */
+/** Optional extension for sources with fixed column lists. */
 interface MappedSource extends EpisodeSource {
-    /** Key maps by the preceding field key and rows by stable field identifiers. */
+    /** Key lists by source field key and columns by exact header name with a required flag. */
     public function column_maps(): array;
 }

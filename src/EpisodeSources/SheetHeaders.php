@@ -8,30 +8,89 @@ use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
 
 /** Limit the authenticated settings check to a Google CSV export of row one. */
 final class SheetHeaders {
-    /** Fetch only the public header and reject login screens and incomplete responses. */
+    /** Bind a short-lived result to the exact saved link without storing the URL or sheet data. */
+    public static function cached( string $kind, string $link ): ?array {
+        $entry = get_transient( 'smp_podcast_sheet_' . $kind );
+        return is_array( $entry ) && ( $entry['key'] ?? '' ) === hash( 'sha256', $link ) ? $entry['result'] : null;
+    }
+
+    /** Reuse saved checks on load and keep checks of unsaved links entirely read-only. */
     public static function check( AjaxRequest $request ): array {
-        $url = self::export_url( $request->text( 'link', '', 'post' ) );
+        $kind = $request->text( 'sheet', '', 'post' );
+        $lists = array_column( ( new GoogleSheet() )->column_maps(), null, 'id' );
+        if ( ! isset( $lists[ $kind ] ) ) {
+            throw new AjaxFailure( 'Choose a sheet.' );
+        }
+        $list = $lists[ $kind ];
+        $link = trim( $request->text( 'link', '', 'post' ) );
+        $url = self::export_url( $link );
+        $saved = $link === GoogleSheet::link( $list['option'] );
+        if ( $saved && ! $request->bool( 'refresh', false, 'post' ) ) {
+            $cached = self::cached( $kind, $link );
+            if ( $cached ) {
+                return $cached;
+            }
+        }
+        $cache_key = 'smp_podcast_sheet_' . $kind;
+        if ( $saved ) {
+            // A failed manual refresh must not leave the previous Ready badge in discovery.
+            delete_transient( $cache_key );
+        }
+        $result = self::compare( $list['columns'], self::fetch( $url ) );
+        if ( $saved && $link === GoogleSheet::link( $list['option'] ) ) {
+            set_transient( $cache_key, [ 'key' => hash( 'sha256', $link ), 'result' => $result ], HOUR_IN_SECONDS );
+        }
+        return $result;
+    }
+
+    /** Keep unviewable sheets distinct from a readable first row with no matching names. */
+    public static function compare( array $columns, ?array $headers ): array {
+        // Summary: use one comparison for both the column list and source readiness.
+        // Issue: a saved link used to qualify without proof that the episode columns were present.
+        // Solution: require anonymous CSV access first, then check the fixed, case-sensitive names.
+        // Test: required headers determine readiness in tests/run.php.
+        if ( null === $headers ) {
+            return [ 'public' => false, 'reason' => 'Make the sheet public.' ];
+        }
+        $missing = array_diff_key( $columns, array_flip( $headers ) );
+        return [
+            'public' => true,
+            'missing' => array_keys( $missing ),
+            'reason' => array_filter( $missing ) ? 'Missing required columns.' : null,
+        ];
+    }
+
+    /** Read only the first CSV record anonymously. Transport failures do not prove denial. */
+    private static function fetch( string $url ): ?array {
         $limit = 65536;
         $response = wp_safe_remote_get( $url, [
             'timeout' => 12,
             'limit_response_size' => $limit,
             'headers' => [ 'Accept' => 'text/csv' ],
         ] );
-        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response )
-            || ! str_starts_with( strtolower( wp_remote_retrieve_header( $response, 'content-type' ) ), 'text/csv' ) ) {
-            throw new AjaxFailure( 'Could not read the sheet. Check the link and its public sharing settings.' );
+        if ( is_wp_error( $response ) ) {
+            throw new AjaxFailure( 'Could not reach Google. Check again.' );
+        }
+        $status = wp_remote_retrieve_response_code( $response );
+        $type = strtolower( wp_remote_retrieve_header( $response, 'content-type' ) );
+        if ( in_array( $status, [ 401, 403, 404, 410 ], true ) || ( 200 === $status && str_starts_with( $type, 'text/html' ) ) ) {
+            return null;
+        }
+        if ( 200 !== $status || ! str_starts_with( $type, 'text/csv' ) ) {
+            throw new AjaxFailure( 'Could not read the sheet. Check again.' );
         }
         $body = wp_remote_retrieve_body( $response );
         if ( strlen( $body ) >= $limit ) {
             throw new AjaxFailure( 'The sheet header is too large to check.' );
         }
-        return [ 'headers' => self::parse( $body ) ];
+        return self::parse( $body );
     }
 
     /** Build a fixed HTTPS destination using only a sheet ID and optional numeric tab ID. */
     public static function export_url( string $link ): string {
         $parts = wp_parse_url( trim( $link ) );
         if ( ! $parts || 'https' !== strtolower( $parts['scheme'] ?? '' )
+            || isset( $parts['user'] ) || isset( $parts['pass'] ) || isset( $parts['port'] )
             || 'docs.google.com' !== strtolower( $parts['host'] ?? '' )
             || ! preg_match( '~^/spreadsheets/(?:u/[0-9]+/)?d/([A-Za-z0-9_-]+)(?:/|$)~', $parts['path'] ?? '', $match ) ) {
             throw new AjaxFailure( 'Enter a Google Sheets link.' );
@@ -55,9 +114,6 @@ final class SheetHeaders {
         $row = fgetcsv( $stream, 0, ',', '"', '' );
         fclose( $stream );
         $headers = array_filter( array_map( 'trim', $row ?: [] ), 'strlen' );
-        if ( ! $headers ) {
-            throw new AjaxFailure( 'No column headers were found in the first row.' );
-        }
         return array_values( $headers );
     }
 }

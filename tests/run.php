@@ -168,6 +168,25 @@ function wp_http_validate_url( mixed $value ): string|false { return filter_var(
 function wp_parse_url( string $value ): array|false { return parse_url( $value ); }
 function admin_url( string $path = '' ): string { return 'https://example.test/wp-admin/' . ltrim( $path, '/' ); }
 function home_url( string $path = '' ): string { return 'https://example.test/' . ltrim( $path, '/' ); }
+// Keep the Sheets transport and transient tests entirely in memory.
+const HOUR_IN_SECONDS = 3600;
+/** Return the fixture for this saved-link check. */
+function get_transient( string $key ): mixed { return $GLOBALS['sheet_cache'][ $key ] ?? false; }
+/** Model the short-lived result without saving WordPress options. */
+function set_transient( string $key, mixed $value, int $ttl ): bool { $GLOBALS['sheet_cache'][ $key ] = $value; return $ttl > 0; }
+/** Clear a stale result on explicit retry. */
+function delete_transient( string $key ): bool { unset( $GLOBALS['sheet_cache'][ $key ] ); return true; }
+/** Count outbound requests and provide a deterministic first row. */
+function wp_safe_remote_get( string $url, array $args ): array { ++$GLOBALS['sheet_fetches']; return $GLOBALS['sheet_response']; }
+/** The fixture models HTTP responses, without transport errors. */
+function is_wp_error( mixed $response ): bool { return $response instanceof WP_Error; }
+/** Supply the response code for the simulated export. */
+function wp_remote_retrieve_response_code( array $response ): int { return $response['status']; }
+/** Supply the response type without contacting Google. */
+function wp_remote_retrieve_header( array $response, string $key ): string { return $response[ $key ] ?? ''; }
+/** Supply the first row of the in-memory CSV. */
+function wp_remote_retrieve_body( array $response ): string { return $response['body']; }
+
 function get_option( string $key, mixed $default = false ): mixed { return $GLOBALS['test_options'][ $key ] ?? $default; }
 function update_option( string $key, mixed $value, bool $autoload = false ): bool { unset( $autoload ); $GLOBALS['test_options'][ $key ] = $value; return true; }
 function delete_option( string $key ): bool { unset( $GLOBALS['test_options'][ $key ] ); return true; }
@@ -367,26 +386,45 @@ foreach ( [ 'episode', 'profiles' ] as $group ) {
 foreach ( SMP\Podcast\EpisodeSources\Registry::all() as $source ) {
     check( str_word_count( $source->description() ) <= 8, 'source card line stays short: ' . $source->id() );
 }
-// Exercise the same maps the form renders and saves, without touching a live site's options.
+// Exercise the source's fixed column declarations without changing any site settings.
 $sheet_source = new SMP\Podcast\EpisodeSources\GoogleSheet();
 $maps = $sheet_source->column_maps();
 [ $episodes, $guests ] = array_values( $maps );
 check( array_keys( $maps ) === array_slice( $sheet_fields, 0, 2 ), 'column folds follow their existing sheet link fields' );
 check( 34 === count( $episodes['columns'] ) && 27 === count( $guests['columns'] ), 'all episode and guest columns are declared once' );
-check( [ 'title', 'Audio File' ] === array_values( array_column( array_filter( $episodes['columns'], static fn( $row ) => ! empty( $row[2] ) ), 1 ) )
-    && [ 'name' ] === array_values( array_column( array_filter( $guests['columns'], static fn( $row ) => ! empty( $row[2] ) ), 1 ) ), 'only Title, Audio file and Name are required' );
-$episode_map = SMP\Podcast\EpisodeSources\SourceSettings::map_option( $sheet_source, $episodes );
-$guest_map = SMP\Podcast\EpisodeSources\SourceSettings::map_option( $sheet_source, $guests );
-$GLOBALS['test_options'][ $episode_map ] = [ 'audio' => 'Recording' ];
-$map_input = [
-    SMP\Podcast\EpisodeSources\SourceSettings::KEY => 'google-sheet',
-    $episode_map => [ 'post_title' => ' <b>Heading</b> ', 'unknown' => 'ignored' ],
-    $guest_map => [ 'post_title' => '8', 'host' => '' ],
-];
-check( [ $episode_map => [ 'audio' => 'Recording', 'post_title' => 'Heading' ], $guest_map => [ 'post_title' => '8', 'host' => '' ] ]
-    === SMP\Podcast\EpisodeSources\SourceSettings::submitted_maps( $map_input ), 'one sanitized map per sheet preserves omitted fields and excludes unknown inputs' );
-$map_input[ SMP\Podcast\EpisodeSources\SourceSettings::KEY ] = 'website';
-check( [] === SMP\Podcast\EpisodeSources\SourceSettings::submitted_maps( $map_input ), 'Website saves leave inactive maps alone' );
+check( [ 'title', 'Audio File' ] === array_keys( array_filter( $episodes['columns'] ) )
+    && [ 'name' ] === array_keys( array_filter( $guests['columns'] ) ), 'only title, Audio File and name are required' );
+foreach ( [ 'episodes', 'guests' ] as $kind ) {
+    $GLOBALS['test_options'][ 'smp_core_podcast_integration_google_sheet_' . $kind . '_columns' ] = [ 'audio' => 'Recording' ];
+}
+SMP\Podcast\EpisodeSources\SourceSettings::retire_maps();
+check( ! isset( $GLOBALS['test_options']['smp_core_podcast_integration_google_sheet_episodes_columns'] )
+    && ! isset( $GLOBALS['test_options']['smp_core_podcast_integration_google_sheet_guests_columns'] )
+    && 'website' === SMP\Podcast\EpisodeSources\Registry::selected(), 'retire just the two editable map options' );
+$sheet_checker = SMP\Podcast\EpisodeSources\SheetHeaders::class;
+$sheet_input = [ 'sheet' => 'episodes', 'link' => 'https://docs.google.com/spreadsheets/d/example/edit' ];
+$GLOBALS['sheet_fetches'] = 0;
+$GLOBALS['sheet_response'] = [ 'status' => 200, 'content-type' => 'text/csv', 'body' => "title,Audio File,title\nignored" ];
+$result = $sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $sheet_input ) );
+check( $result['public'] && null === $result['reason'] && 32 === count( $result['missing'] )
+    && empty( $GLOBALS['sheet_cache'] ), 'optional gaps allow readiness and unsaved checks leave no cache' );
+$GLOBALS['test_options']['option_podcast_episode_google_sheet_posts'] = $sheet_input['link'];
+check( null !== $sheet_source->unavailable_reason(), 'a link alone cannot establish public access' );
+$sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $sheet_input ) );
+$sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $sheet_input ) );
+check( 2 === $GLOBALS['sheet_fetches'] && null === $sheet_source->unavailable_reason(), 'saved checks share the cached result with discovery' );
+$GLOBALS['sheet_response']['body'] = 'Title,Audio File';
+$retry = new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $sheet_input + [ 'refresh' => '1' ] );
+$result = $sheet_checker::check( $retry );
+check( 3 === $GLOBALS['sheet_fetches'] && in_array( 'title', $result['missing'], true )
+    && null !== $sheet_source->unavailable_reason(), 'required headers determine readiness on retry with exact case' );
+$GLOBALS['sheet_response'] = [ 'status' => 404 ];
+$result = $sheet_checker::check( $retry );
+check( ! $result['public'] && ! isset( $result['missing'] ) && $result['reason'] === $sheet_source->unavailable_reason(), 'private sheets stop before comparison' );
+check( null === $sheet_checker::cached( 'episodes', $sheet_input['link'] . '#gid=7' ), 'a changed sheet tab cannot reuse the other result' );
+check( [] === $sheet_checker::compare( $guests['columns'], array_keys( $guests['columns'] ) )['missing']
+    && 27 === count( $sheet_checker::compare( $guests['columns'], [] )['missing'] ), 'complete and blank guest rows report exact counts' );
+unset( $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'], $GLOBALS['sheet_cache'], $GLOBALS['test_options']['option_podcast_episode_google_sheet_posts'] );
 check( [ 'name', 'Title, role', 'Photo' ] === SMP\Podcast\EpisodeSources\SheetHeaders::parse( "\xEF\xBB\xBFname,\"Title, role\", Photo ,\r\nother,data,ignored" ), 'CSV check reads only the first record and handles BOM and quotes' );
 check( 'https://docs.google.com/spreadsheets/d/example/export?format=csv&range=1:1&gid=42' === SMP\Podcast\EpisodeSources\SheetHeaders::export_url( 'https://docs.google.com/spreadsheets/d/example/edit?usp=sharing#gid=42' ), 'public export is limited to the selected sheet and first row' );
 $rejected = false;

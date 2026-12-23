@@ -54,11 +54,7 @@ final class SettingsTab implements ModuleInterface {
             // Core validates every value first and stops here, before anything is stored.
             $context = Storage::context( PodcastSettings::OPTIONS_POST_ID );
             $input = Renderer::posted();
-            $maps = SourceSettings::submitted_maps( $input );
             Form::save( [ $group ], $context, $input );
-            foreach ( $maps as $option => $values ) {
-                update_option( $option, $values, false );
-            }
             Hooks::action( 'save_post', Storage::acf_id( $context ) );
         }
         $storage = $_POST[ self::STORAGE ] ?? '';
@@ -94,7 +90,11 @@ final class SettingsTab implements ModuleInterface {
         $panels = '';
         foreach ( Registry::all() as $id => $source ) {
             $reason = $source->unavailable_reason();
-            $cards .= $this->choice( $this->fields[ SourceSettings::KEY ]['input'], $id, $source->label(), $source->description(), $selected === $id, $this->readiness( $reason ) );
+            $badge = $this->readiness( $reason );
+            if ( $source instanceof GoogleSheet ) {
+                $badge = '<span data-smp-readiness>' . $badge . '</span>';
+            }
+            $cards .= $this->choice( $this->fields[ SourceSettings::KEY ]['input'], $id, $source->label(), $source->description(), $selected === $id, $badge );
             $panels .= $this->source_panel( $source, $reason, $selected === $id );
         }
         // A disabled provider stays selected, so saving the tab cannot switch sources by accident.
@@ -112,13 +112,28 @@ final class SettingsTab implements ModuleInterface {
         $id = $source->id();
         $maps = $source instanceof MappedSource ? $source->column_maps() : [];
         $main = null === $reason ? '' : '<p class="smp-settings-note">' . esc_html( $reason ) . '</p>';
+        if ( $source instanceof GoogleSheet ) {
+            $main = '<div class="smp-settings-note" data-smp-reason>' . esc_html( (string) $reason ) . '</div>'
+                . '<template data-smp-pill="ready">' . CoreUi::pill( 'Ready', 'success' ) . '</template>'
+                . '<template data-smp-pill="setup">' . CoreUi::pill( 'Setup needed', 'warning' ) . '</template>'
+                . '<template data-smp-pill="found">' . CoreUi::pill( 'Found', 'success' ) . '</template>'
+                . '<template data-smp-pill="missing">' . CoreUi::pill( 'Missing', 'warning' ) . '</template>'
+                . '<template data-smp-pill="required">' . CoreUi::pill( 'Required', 'warning' ) . '</template>';
+        }
         $advanced = '';
         foreach ( $source->fields() as $definition ) {
             $key = is_array( $definition ) ? (string) ( $definition['key'] ?? '' ) : $definition;
             $html = $this->field( $key );
             if ( '' !== $html && isset( $maps[ $key ] ) ) {
-                $html = '<div class="smp-mapped-field">' . $html
-                    . $this->columns( $source, $maps[ $key ], $this->fields[ $key ]['value'] ) . '</div>';
+                $list = $maps[ $key ];
+                $sheet = $source instanceof GoogleSheet;
+                $marker = $sheet ? ' data-smp-sheet="' . esc_attr( $list['id'] ) . '"' : '';
+                $steps = $sheet ? '<ol class="smp-share-steps"><li>Open the sheet, click Share.</li>'
+                    . '<li>Set General access to: Anyone with the link, Viewer.</li>'
+                    . '<li>Paste the sheet link here.</li></ol>' : '';
+                $check = $sheet ? '<button type="button" class="hpc-button secondary" data-smp-check-sheet disabled>Check again</button>'
+                    . '<div role="status"><div data-smp-check-status></div><div data-smp-count></div></div>' : '';
+                $html = '<div class="smp-mapped-field"' . $marker . '>' . $steps . $html . $check . $this->columns( $list ) . '</div>';
             }
             if ( ! empty( $this->fields[ $key ]['field']['advanced'] ) ) {
                 $advanced .= $html;
@@ -133,29 +148,19 @@ final class SettingsTab implements ModuleInterface {
             . '<div class="smp-settings-grid">' . $main . '</div>' . $advanced . '</fieldset>';
     }
 
-    /** Render editable headers under their source field and keep the sheet check separate from Save. */
-    private function columns( MappedSource $source, array $map, mixed $link ): string {
-        $option = SourceSettings::map_option( $source, $map );
-        $values = (array) get_option( $option, [] );
+    /** Render the source's exact column names without creating any form values. */
+    private function columns( array $list ): string {
+        // Summary: show the provider's fixed first-row names as text.
+        // Issue: header inputs suggested that an administrator could change the import contract.
+        // Solution: only the sheet link is editable, and checks decorate these read-only rows.
         $body = '';
-        if ( $source instanceof GoogleSheet ) {
-            $disabled = '' === trim( (string) $link ) ? ' disabled' : '';
-            $body = '<button type="button" class="hpc-button secondary" data-smp-check-sheet' . $disabled . '>Check sheet</button>'
-                . '<span role="status" data-smp-check-status></span>';
-        }
-        foreach ( $map['columns'] as $key => $row ) {
-            $name = Renderer::INPUT . '[' . $option . '][' . $key . ']';
-            $value = $values[ $key ] ?? $row[1];
-            $required = ! empty( $row[2] ) ? CoreUi::pill( 'Required', 'warning' ) : '';
-            $body .= '<label class="smp-column"><span class="hexa-field-label">' . esc_html( $row[0] ) . ' ' . $required
-                . ' <span data-smp-result aria-live="polite"></span></span>'
-                . '<input type="text" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"'
-                . ( $required ? ' required' : '' ) . '></label>';
+        foreach ( $list['columns'] as $name => $required ) {
+            $body .= '<li class="smp-column"' . ( $required ? ' data-smp-required' : '' ) . '>'
+                . '<span data-smp-name>' . esc_html( $name ) . '</span><span data-smp-result></span></li>';
         }
         return CoreUi::collapsible( [
-            'title' => $map['title'],
-            'meta_html' => CoreUi::pill( count( $map['columns'] ) . ' columns' ),
-            'body_html' => $body,
+            'title' => $list['title'],
+            'body_html' => '<ul class="smp-columns">' . $body . '</ul>',
             'query_state' => false,
         ] );
     }
