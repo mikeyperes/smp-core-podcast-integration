@@ -22,6 +22,10 @@ final class Dashboard implements ModuleInterface {
 
     public function register(): void {
         add_action( 'admin_menu', [ $this, 'register_menu' ] );
+        \Hexa\PluginCore\Fields\Hooks::on(
+            'prepare_field/key=' . \SMP\Podcast\EpisodeSources\SourceSettings::KEY,
+            [ \SMP\Podcast\EpisodeSources\SourceSettings::class, 'describe' ]
+        );
         add_action( 'admin_init', [ $this, 'redirect_legacy_page' ], 1 );
         add_action( 'admin_init', [ $this, 'prepare_acf_form' ], 5 );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );

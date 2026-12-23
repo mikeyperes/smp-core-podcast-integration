@@ -42,3 +42,19 @@ The consuming Base Tools `tests/newsletter-http-integration.php` exercises real 
 `deleted($after=0,$limit=100)` reads deletion_id > after in ascending order; its items/next_after_id/has_more envelope caps limit to 1-500. `lists()` returns sorted list/total rows from current submissions and journal history, preserving known empty lists. Both methods throw on read failure. Hosts own permissions, schema upgrades, API timestamp names and private cache headers. Keep event IDs distinct from subscriber IDs when advancing the cursor. The journal is append-only, retains no email/name/IP/headers, and starts at migration; it cannot reconstruct older removals.
 
 Example: `$page=$store->deleted($saved_cursor,100);` then apply each item's id/collection deletion and persist `$page['next_after_id']` only after the page succeeds. No external consumer is selected by Core. Consuming integration tests cover real administrator/password authorization, admin delete, cross-collection privacy erase, rollback and cursor order.
+
+
+## Repeatable, moderated submissions
+
+Open a scoped collection with `(new SubmissionStore())->moderated($collection)`.
+Install its table from the host's schema-upgrade hook. Call
+`add($type, $requestId, $payload)` with the same validated data on an exact
+retry. Different requests may use the same email address. List pending,
+approved, and denied records with a descending ID cursor, and call
+`locked($resource, $callback)` to serialize a moderation decision.
+`decide($id, $status, $receipt)` updates only a pending record.
+`mark_sent($id, $isDecision)` records WordPress mail transport acceptance.
+The host sets authorization, retention, validation, and effects. Use a
+stable remote idempotency key if a decision calls another system.
+
+Run `php tests/moderated-submissions.php`.

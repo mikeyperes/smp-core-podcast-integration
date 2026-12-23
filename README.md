@@ -16,11 +16,26 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### Episode sources
+- **Does:** One source supplies incoming episodes. Google Sheet keeps the manual WP All Import workflow for episodes and guest profiles. It needs an episodes link and WP All Import to be ready. Website opens the normal New episode editor for the configured post type. Existing saves, feed generation, audio precedence and PowerPress sync continue independently.
+- **Switch:** Settings → Scale My Podcast → Podcast Settings → Podcast Data → Episode source. Core saves `option_podcast_episode_source`. On first load either saved sheet link selects `google-sheet`, otherwise `website`. An explicit selection wins, even when a provider becomes unavailable. Changing the selection preserves inactive fields.
+- **Use:** `\SMP\Podcast\episode_source()` returns the saved ID. `wp smp-podcast episode-sources` and `GET /wp-json/smp-podcast/v1/episode-sources` return `selected` and a `sources` list with `id`, `label`, `description`, `ready` and `reason`. REST requires `manage_options`. No field values are returned.
+- **Extend:** Implement [EpisodeSource](src/EpisodeSources/EpisodeSource.php) in one class. Use a unique lowercase WordPress key for `id()`, plain text for `label()` and `description()`, and null for `unavailable_reason()` when ready or a short reason otherwise. Keep discovery free of side effects. Return an array of uniquely named Hexa WP Core field definitions from `fields()` (or existing field keys to keep their locations). Store settings under the existing `option_podcast` context. Use `register_hooks()` to attach intake callbacks. It runs on init at priority 30 only for the selected, ready source. Never start the import during discovery.
+- **Code:** [Registry](src/EpisodeSources/Registry.php) consumes the `smp_core_podcast_integration_episode_sources` filter once per request. Register the filter in the provider plugin when loaded, before field registration. Let the provider's autoloader load its class inside the callback after the podcast interface is available. Duplicate IDs and invalid entries are ignored. If the provider is disabled its saved ID remains visible as unavailable, and no substitute intake runs.
+
+```php
+// Append the provider without changing the podcast selector or discovery APIs.
+add_filter( 'smp_core_podcast_integration_episode_sources', static function ( array $sources ): array {
+    $sources[] = new \MyPlugin\EpisodeSource();
+    return $sources;
+} );
+```
+
 - Episode editors see shortcode help for each platform field. Platform links shown to visitors come from the saved Podcast Settings.
 
 - Episode and settings diagnostics name Hexa WP Core as the field engine. Existing diagnostic and snippet IDs remain compatible.
 
-- Hexa WP Core 3.64.0 owns episode and podcast settings fields, including front-end relationship and audio attachment reads. Existing keys and PowerPress enclosure precedence are preserved. When PowerPress sync is enabled, Core renders the synced summary, audio URL and duration as read-only.
+- Hexa WP Core 3.69.2 owns episode and podcast settings fields, including front-end relationship and audio attachment reads. Existing keys and PowerPress enclosure precedence are preserved. When PowerPress sync is enabled, Core renders the synced summary, audio URL and duration as read-only.
 
 - Every page a podcast site's default menus link to is in the page catalog: About the Podcast and the Host page under About, Become a Guest, and the contact page named Connect (`/connect/`, the old `/contact/` address still matches).
 - Site-type sitemap rule: on a podcast site the authors sitemap is off, since the episodes are the posts. Bundles Hexa WP Core 3.54.0.

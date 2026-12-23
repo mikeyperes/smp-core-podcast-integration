@@ -6,6 +6,11 @@ defined( 'ABSPATH' ) || exit;
 
 Support\BootstrapMigration::register( Config::SLUG, Config::MAIN_FILE );
 
+/** Read the selected episode source ID without loading the settings screen. */
+function episode_source(): string {
+    return EpisodeSources\Registry::selected();
+}
+
 function updater_config(): \Hexa\PluginCore\PluginUpdates\UpdaterConfig {
     static $config = null;
 

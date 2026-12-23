@@ -1,6 +1,24 @@
 (function () {
     'use strict';
 
+    // Use delegated events because the settings tab can be loaded over AJAX.
+    document.addEventListener('change', function (event) {
+        var select = event.target.closest('.smp-podcast-field-form [data-name="episode_source"] select');
+        if (!select) return;
+        select.form.querySelectorAll('.smp-source-setting').forEach(function (field) {
+            field.classList.toggle('hidden', !field.classList.contains('smp-source-' + select.value));
+        });
+    });
+
+    // Omit hidden settings so Core preserves their stored values when switching sources.
+    document.addEventListener('formdata', function (event) {
+        var form = event.target;
+        if (!form.matches('.smp-podcast-field-form form')) return;
+        form.querySelectorAll('.smp-source-setting.hidden [name]').forEach(function (control) {
+            event.formData.delete(control.name);
+        });
+    }, true);
+
     function request(data) {
         var body = new URLSearchParams();
         Object.keys(data).forEach(function (key) {

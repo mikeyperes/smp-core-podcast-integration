@@ -11,7 +11,7 @@ final class PodcastOptionsFieldGroup {
         return array(
         'key' => 'group_6848b7b0247cc',
         'title' => 'Podcast Settings',
-        'fields' => array(
+        'fields' => \SMP\Podcast\EpisodeSources\SourceSettings::extend( array(
 
 
                    // Import Settings Group
@@ -63,7 +63,7 @@ final class PodcastOptionsFieldGroup {
                             'required'      => 0,
                             'conditional_logic' => 0,
                             'wrapper'       => array('width'=>'','class'=>'','id'=>''),
-                            'default_value' => '',
+                            'default_value' => \SMP\Podcast\EpisodeSources\GoogleSheet::link( 'episode_google_sheet_posts' ),
                             'maxlength'     => '',
                             'placeholder'   => '',
                             'prepend'       => '',
@@ -108,7 +108,7 @@ final class PodcastOptionsFieldGroup {
                             'required'      => 0,
                             'conditional_logic' => 0,
                             'wrapper'       => array('width'=>'','class'=>'','id'=>''),
-                            'default_value' => '',
+                            'default_value' => \SMP\Podcast\EpisodeSources\GoogleSheet::link( 'profiles_google_sheet_profiles' ),
                             'maxlength'     => '',
                             'placeholder'   => '',
                             'prepend'       => '',
@@ -567,7 +567,7 @@ final class PodcastOptionsFieldGroup {
                     ),
                 ),
             ),
-        ),
+        ) ),
         'location' => array(
             array(
                 array(

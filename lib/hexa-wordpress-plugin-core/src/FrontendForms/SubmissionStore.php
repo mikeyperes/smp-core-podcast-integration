@@ -3,6 +3,11 @@ namespace Hexa\PluginCore\FrontendForms;
 
 /** Host-neutral collection storage. Unique collection/email index is the concurrency boundary. */
 final class SubmissionStore {
+    /** Open the repeatable, status-tracked store for a moderation collection. */
+    public function moderated( string $collection ): ModeratedSubmissions {
+        return new ModeratedSubmissions( $collection );
+    }
+
     public function table(): string { global $wpdb; return $wpdb->prefix . 'hexa_form_submissions'; }
     public function deletions_table(): string {global $wpdb;return $wpdb->prefix . 'hexa_form_deletions';}
     public function install(): void {

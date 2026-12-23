@@ -234,8 +234,14 @@ final class HostTabsRenderer {
                     setSidebarCollapsed(root.dataset.sidebarCollapsed !== "1", true, true);
                 });
             }
-            tabs().forEach(function(tab){ tab.addEventListener("click", function(event){ var id = tab.getAttribute("data-hpc-host-tab"); if (!id) return; event.preventDefault(); if (id === root.dataset.activeTab) return; load(id, tab.getAttribute("href"), true); }); });
-            window.addEventListener("popstate", function(){ var params = new URLSearchParams(window.location.search); var tab = params.get("tab") || root.dataset.activeTab || ""; load(tab, tabUrl(tab), false); });
+            // Summary: install AJAX tab navigation only when the host registers an action.
+            // Issue: server-rendered tabs canceled real links and posted an empty action instead.
+            // Solution: use native links and browser history for server-rendered tabs, while AJAX hosts keep their in-place panel updates.
+            // Test: tests/host-tabs-navigation.js
+            if (root.dataset.ajaxAction) {
+                tabs().forEach(function(tab){ tab.addEventListener("click", function(event){ var id = tab.getAttribute("data-hpc-host-tab"); if (!id) return; event.preventDefault(); if (id === root.dataset.activeTab) return; load(id, tab.getAttribute("href"), true); }); });
+                window.addEventListener("popstate", function(){ var params = new URLSearchParams(window.location.search); var tab = params.get("tab") || root.dataset.activeTab || ""; load(tab, tabUrl(tab), false); });
+            }
         })();
         </script>
 

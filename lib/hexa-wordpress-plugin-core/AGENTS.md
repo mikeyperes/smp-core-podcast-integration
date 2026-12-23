@@ -48,6 +48,8 @@ src/FaqSets/            Hexa\PluginCore\FaqSets
 src/FieldStructures/    Hexa\PluginCore\FieldStructures
 src/Fields/             Hexa\PluginCore\Fields
 src/FrontendForms/      Hexa\PluginCore\FrontendForms
+src/EmailTemplates/     Hexa\PluginCore\EmailTemplates
+src/SignedActions/      Hexa\PluginCore\SignedActions
 src/IntegrationTests/   Hexa\PluginCore\IntegrationTests
 src/LogFiles/           Hexa\PluginCore\LogFiles
 src/LiteSpeedCache/     Hexa\PluginCore\LiteSpeedCache

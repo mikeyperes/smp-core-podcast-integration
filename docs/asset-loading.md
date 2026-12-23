@@ -16,6 +16,8 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ## Admin
 
+The episode source selector reuses the existing admin script. Its change and form data handlers act only on the podcast options form, including when loaded as a tab. Before and after 3.9.0 the homepage, article and episode have no source selector assets. The podcast tab retains admin.css and admin.js.
+
 - `assets/admin.css` and `assets/admin.js`: Dashboard::enqueue_assets checks the plugin settings page and matching screen hook. Other dashboard tabs share their navigation and form client.
 - Core renderer assets belong to the tab rendering each Core component.
 

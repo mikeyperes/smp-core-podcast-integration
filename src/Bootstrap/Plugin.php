@@ -57,6 +57,7 @@ final class Plugin {
             ->add_module( new \SMP\Podcast\Frontend\PodcastSchema() )
             ->add_module( new \SMP\Podcast\Integrations\Elementor\ContentKindRules() )
             ->add_module( Registries::option_fields() )
+            ->add_module( new \SMP\Podcast\EpisodeSources\SourceModule() )
             ->add_module( new Shortcodes() )
             ->add_module( new \SMP\Podcast\Frontend\GuestCount() )
             ->add_module( new \SMP\Podcast\Frontend\ProfileEpisodesSchema() )

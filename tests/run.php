@@ -344,6 +344,27 @@ check( hash_equals( $declared_hash, $actual_hash ), 'bundled Core source matches
 
 $episode = SMP\Podcast\Fields\EpisodeFieldGroup::definition();
 $options = SMP\Podcast\Fields\PodcastOptionsFieldGroup::definition();
+
+// Check upgrade defaults and field ownership without writing a WordPress option.
+$source_options = $GLOBALS['test_options'] ?? [];
+$GLOBALS['test_options'] = [];
+check( 'website' === SMP\Podcast\EpisodeSources\Registry::selected(), 'no sheets defaults to Website' );
+foreach ( [ 'episode_google_sheet_posts', 'profiles_google_sheet_profiles' ] as $sheet ) {
+    $GLOBALS['test_options'] = [ 'option_podcast_' . $sheet => 'https://example.test/sheet' ];
+    check( 'google-sheet' === SMP\Podcast\EpisodeSources\Registry::selected(), 'either sheet preserves manual import: ' . $sheet );
+}
+$GLOBALS['test_options'] = [ 'options_episode_google_sheet_posts' => 'https://example.test/legacy' ];
+check( 'google-sheet' === SMP\Podcast\EpisodeSources\Registry::selected(), 'legacy sheet options also preserve manual import' );
+$GLOBALS['test_options'][ SMP\Podcast\EpisodeSources\Registry::OPTION ] = 'website';
+check( 'website' === SMP\Podcast\EpisodeSources\Registry::selected(), 'explicit Website survives a retained sheet link' );
+$source_fields = array_column( SMP\Podcast\Fields\PodcastOptionsFieldGroup::definition()['fields'], null, 'name' );
+check( 'select' === $source_fields['episode_source']['type'] && isset( $source_fields['episode_source']['choices']['website'], $source_fields['episode_source']['choices']['google-sheet'] ), 'one Core select lists both sources' );
+foreach ( [ 'episode', 'profiles' ] as $group ) {
+    $children = $source_fields[ $group ]['sub_fields'];
+    check( str_contains( $children[0]['wrapper']['class'], 'smp-source-google-sheet hidden' ) && 'file' === $children[1]['type'] && empty( $children[1]['wrapper']['class'] ), 'only the link is hidden for Website: ' . $group );
+}
+check( true !== SMP\Podcast\EpisodeSources\SourceSettings::validate( true, 'unknown-source' ), 'undeclared IDs cannot replace the selection' );
+$GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );
 check( '@post_type' === $episode['location'][0][0]['value'], 'episode ACF location remains Core-resolvable' );

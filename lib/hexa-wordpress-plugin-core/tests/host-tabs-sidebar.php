@@ -72,6 +72,14 @@ ob_start();
 ( new HostTabsRenderer() )->render( $args );
 $html = (string) ob_get_clean();
 
+if ( ( $argv[1] ?? '' ) === '--navigation-fixture' ) {
+    unset( $args['ajax_action'] );
+    ob_start();
+    ( new HostTabsRenderer() )->render( $args );
+    echo json_encode( [ 'ajax' => $html, 'native' => (string) ob_get_clean() ], JSON_THROW_ON_ERROR );
+    exit;
+}
+
 $collapsed_args                      = $args;
 $collapsed_args['root_id']           = 'example-collapsed-tabs';
 $collapsed_args['panel_id']          = 'example-collapsed-panel';
