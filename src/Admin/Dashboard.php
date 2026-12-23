@@ -217,7 +217,12 @@ final class Dashboard implements ModuleInterface {
             <?php $this->metric( 'Drafts', (string) $drafts, $content['plural'] ); ?>
             <?php $this->metric( 'Default host', $host_id ? get_the_title( $host_id ) : 'Not set', $host_id ? 'Profile #' . $host_id : 'Optional' ); ?>
         </div>
-        <div class="hpc-grid two">
+        <?php
+        // Summary: Give each Overview card a full row.
+        // Issue: The explicit two-column layout paired Release checks with Public feed.
+        // Solution: Use Core's stack here so other Core panels retain their own layout.
+        ?>
+        <div class="hpc-stack">
             <article class="hpc-card"><h3>Release checks</h3><p>Run the shared read-only Hexa integration suite for Core, plugin metadata, fields, shortcodes, feed registration, and saved audio alignment.</p><a class="hpc-button hpc-external" href="<?php echo esc_url( $test_url ); ?>" target="_blank" rel="noopener noreferrer">Run Integration Tests</a></article>
             <article class="hpc-card"><h3>Public feed</h3><p><code><?php echo esc_html( home_url( '/feed/podcast/' ) ); ?></code></p><a class="hpc-button secondary hpc-external" href="<?php echo esc_url( home_url( '/feed/podcast/' ) ); ?>" target="_blank" rel="noopener noreferrer">Open Feed</a></article>
         </div>

@@ -13,11 +13,11 @@
 }
 
 .smp-podcast-header {
-    align-items: flex-end;
+    align-items: flex-start;
     border-bottom: 1px solid var(--smp-line);
     display: flex;
-    gap: 24px;
-    justify-content: space-between;
+    flex-direction: column;
+    gap: 12px;
     margin: 18px 0 16px;
     padding: 0 0 14px;
 }
@@ -36,7 +36,7 @@
 }
 
 .smp-podcast-version {
-    align-items: flex-end;
+    align-items: flex-start;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -72,10 +72,24 @@
     margin: 0 0 5px;
 }
 
-.smp-podcast-metrics {
+/* Summary: Stack independent dashboard items at every viewport width.
+ * Issue: Desktop and tablet layouts placed figures, controls and operation details side by side.
+ * Solution: Share one shrinkable track across plugin containers, keeping each checkbox with its label.
+ * Test: Dashboard groups use one full-width track in tests/run.php.
+ */
+.smp-podcast-metrics,
+.smp-podcast-playback-form,
+.smp-podcast-toggle-grid,
+.smp-podcast-field-grid,
+.smp-podcast-operation-progress,
+.smp-podcast-operation-row,
+.smp-podcast-recent > div {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.smp-podcast-metrics {
     gap: 12px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
     margin: 0 0 15px;
 }
 
@@ -177,7 +191,6 @@
 }
 
 .smp-podcast-playback-form {
-    display: grid;
     gap: 14px;
 }
 
@@ -199,9 +212,7 @@
 }
 
 .smp-podcast-toggle-grid {
-    display: grid;
     gap: 10px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: 15px;
 }
 
@@ -239,9 +250,7 @@
 }
 
 .smp-podcast-field-grid {
-    display: grid;
     gap: 14px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: 15px;
 }
 
@@ -267,14 +276,6 @@
     resize: vertical;
 }
 
-.smp-podcast-field-wide {
-    grid-column: 1 / -1;
-}
-
-.smp-podcast-skip-grid {
-    max-width: 680px;
-}
-
 .smp-podcast-seo-note {
     border-left: 4px solid #2271b1;
 }
@@ -294,9 +295,7 @@
 
 .smp-podcast-operation-progress {
     align-items: center;
-    display: grid;
     gap: 10px;
-    grid-template-columns: minmax(0, 1fr) auto;
     margin-top: 14px;
 }
 
@@ -316,9 +315,7 @@
 .smp-podcast-operation-row {
     align-items: start;
     border-top: 1px solid var(--smp-line);
-    display: grid;
     gap: 10px;
-    grid-template-columns: 22px minmax(0, 1fr) auto;
     padding: 10px 12px;
 }
 
@@ -356,9 +353,7 @@
 .smp-podcast-recent > div {
     align-items: center;
     border-top: 1px solid var(--smp-line);
-    display: grid;
     gap: 12px;
-    grid-template-columns: minmax(0, 1fr) auto;
     padding: 11px 0;
 }
 
@@ -376,42 +371,9 @@
     margin-top: 4px;
 }
 
-@media (max-width: 1000px) {
-    .smp-podcast-metrics {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
 @media (max-width: 782px) {
     .smp-settings .smp-mapped-field .hpc-section > summary { flex-wrap: wrap; gap: 8px; padding: 14px; }
     .smp-settings .smp-mapped-field .hpc-section-body { padding: 14px 14px 0; }
-
-    .smp-podcast-header {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    .smp-podcast-version {
-        align-items: flex-start;
-    }
-
-    .smp-podcast-metrics {
-        grid-template-columns: 1fr;
-    }
-
-    .smp-podcast-operation-row,
-    .smp-podcast-recent > div {
-        grid-template-columns: 1fr;
-    }
-
-    .smp-podcast-toggle-grid,
-    .smp-podcast-field-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .smp-podcast-field-wide {
-        grid-column: auto;
-    }
 
     .smp-podcast-setting-heading {
         flex-direction: column;

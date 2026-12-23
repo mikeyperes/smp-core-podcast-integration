@@ -16,6 +16,15 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ## Admin
 
+The single-column dashboard in 3.11.1 changes only the existing admin stylesheet and Overview markup. The asset list stays the same as in 3.11.0.
+
+| Screen | 3.11.0 | 3.11.1 |
+| --- | --- | --- |
+| Home | home-interactions.css and .js | Same |
+| Article without media | None | None |
+| Podcast page without media controls | None | None |
+| Podcast dashboard | admin.css and .js | Same |
+
 The 3.11.0 settings layout and sheet checks use the existing dashboard-only admin.css and admin.js handles. The change and input handlers require the podcast settings form, including when WordPress loads the tab by AJAX. A check requires an explicit button click and runs under the dashboard nonce and capability.
 
 | Page | 3.10.0 | 3.11.0 |

@@ -399,6 +399,14 @@ check( $rejected, 'sheet checks reject unrelated hosts' );
 $settings_css = (string) file_get_contents( $root . '/assets/admin.css' );
 check( str_contains( $settings_css, '.smp-settings-grid { display: grid; grid-template-columns: minmax(0, 1fr); }' )
     && ! preg_match( '/\.smp-settings-grid\s*\{[^}]*repeat\(/', $settings_css ), 'Settings use a single full-width track' );
+// Check the dashboard containers separately from the checkbox and its own label.
+foreach ( [ 'metrics', 'playback-form', 'toggle-grid', 'field-grid', 'operation-progress', 'operation-row', 'recent > div' ] as $group ) {
+    $selector = preg_quote( '.smp-podcast-' . $group, '/' );
+    preg_match_all( '/' . $selector . '\s*(?=[,{])[^{}]*\{[^}]*grid-template-columns:\s*([^;]+);/', $settings_css, $tracks );
+    check( [ 'minmax(0, 1fr)' ] === $tracks[1], 'Dashboard groups use one full-width track: ' . $group );
+}
+$dashboard = (string) file_get_contents( $root . '/src/Admin/Dashboard.php' );
+check( str_contains( $dashboard, '<div class="hpc-stack">' ) && ! str_contains( $dashboard, 'hpc-grid two' ), 'Overview uses the Core stack for its cards' );
 $platform_fields = $source_fields['podcast_urls']['sub_fields'];
 check( 21 === count( $platform_fields ) && 20 === count( array_column( $platform_fields, 'key', 'name' ) ) && 'field_68490cabe809f' === array_column( $platform_fields, 'key', 'name' )['listen_notes'], 'each platform link has one input' );
 check( SMP\Podcast\Settings\PodcastSettings::is_link( 'https://open.spotify.com/show/1' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( '#' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'rss' ), 'placeholders do not count as links' );
