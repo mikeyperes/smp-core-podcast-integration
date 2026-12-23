@@ -21,7 +21,15 @@ final class GoogleSheet implements EpisodeSource {
 
     /** Explain who starts the import. */
     public function description(): string {
-        return 'Import episodes and guest profiles by hand with WP All Import.';
+        return 'episodes are kept in a Google Sheet and copied into this site with the WP All Import plugin.';
+    }
+
+    /** Describe the manual import separately from its readiness checks. */
+    public function settings_rows(): array {
+        return [
+            'What you do' => 'keep the sheet up to date, then run the import by hand in WP All Import. Nothing is copied automatically.',
+            'Needs' => 'the episodes sheet link below, and the WP All Import plugin switched on.',
+        ];
     }
 
     /** Detect either link before choosing a default, even before field registration. */
@@ -50,14 +58,14 @@ final class GoogleSheet implements EpisodeSource {
             $missing[] = 'Add the episodes sheet link.';
         }
         if ( ! class_exists( 'PMXI_Plugin' ) ) {
-            $missing[] = 'Activate WP All Import.';
+            $missing[] = 'Switch on WP All Import.';
         }
         return $missing ? implode( ' ', $missing ) : null;
     }
 
-    /** Reference just the two links, leaving the note and file uploads alone. */
+    /** Show the note-only group and the two links together, leaving file uploads alone. */
     public function fields(): array {
-        return [ 'field_68490cabe88f', 'field_68490cabe879f' ];
+        return [ 'field_import_settings_group', 'field_68490cabe88f', 'field_68490cabe879f' ];
     }
 
     /** WP All Import already owns the manual workflow and all of its hooks. */

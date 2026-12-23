@@ -23,7 +23,7 @@ final class Dashboard implements ModuleInterface {
     public function register(): void {
         add_action( 'admin_menu', [ $this, 'register_menu' ] );
         \Hexa\PluginCore\Fields\Hooks::on(
-            'prepare_field/key=' . \SMP\Podcast\EpisodeSources\SourceSettings::KEY,
+            'prepare_field/key=' . \SMP\Podcast\EpisodeSources\Website::MESSAGE_KEY,
             [ \SMP\Podcast\EpisodeSources\SourceSettings::class, 'describe' ]
         );
         add_action( 'admin_init', [ $this, 'redirect_legacy_page' ], 1 );
@@ -228,13 +228,27 @@ final class Dashboard implements ModuleInterface {
         <?php
     }
 
+    /** Explain storage independently of intake and keep the existing save controls. */
     private function render_settings(): void {
         $content = PodcastSettings::content();
         $host_id = PodcastSettings::default_host_id();
-        $model_body = '<p>Use existing posts to keep the current podcast archive unchanged. A dedicated <code>episode</code> type is available for sites that intentionally separate podcast episodes.</p>';
-        $model_body .= '<label class="hpc-field"><span>Podcast content model</span><select data-smp-content-model><option value="post"' . selected( 'post', $content['post_type'], false ) . '>Existing Posts</option><option value="episode"' . selected( 'episode', $content['post_type'], false ) . '>Dedicated Podcast Episodes</option></select></label>';
-        $model_body .= '<div class="hpc-actions hpc-actions-bottom">' . DynamicButton::render( [ 'label' => 'Save Content Model', 'class' => 'smp-podcast-save-model' ] ) . '<span data-smp-model-status aria-live="polite"></span></div>';
-        echo CoreUi::collapsible( [ 'title' => 'Content Model', 'body_html' => $model_body, 'meta_html' => CoreUi::pill( $content['post_type'], 'success' ), 'open' => true, 'persist_key' => 'smp-podcast-content-model' ] );
+        $models = [ 'post' => 'Regular posts', 'episode' => 'Separate Episodes section' ];
+        $descriptions = [
+            'post' => 'Episodes are regular blog posts. Mark each one as a Podcast episode. Older posts with an audio file, audio link, host or guest can also count if they have no label. Posts marked as articles stay articles. Use this on a site that is mostly a podcast.',
+            'episode' => 'Episodes get their own section in the admin menu, apart from posts and articles. Use this on a site that also publishes articles.',
+        ];
+        $model_body = '<p>This decides where episodes live inside WordPress. It does not change where they come from.</p>';
+        $model_body .= '<select aria-label="How episodes are stored" data-smp-content-model>';
+        $details = '';
+        foreach ( $models as $key => $name ) {
+            $active = $key === $content['post_type'];
+            $model_body .= '<option value="' . esc_attr( $key ) . '"' . selected( $active, true, false ) . '>' . esc_html( $name ) . '</option>';
+            $details .= '<p><strong>' . esc_html( $name ) . ( $active ? ' (In use now)' : '' ) . '</strong><br>' . esc_html( $descriptions[ $key ] ) . '</p>';
+        }
+        $model_body .= '</select>' . $details;
+        $model_body .= '<p><strong>Changing this does not move existing episodes. They stay where they are and can drop out of the podcast pages and the feed.</strong></p>';
+        $model_body .= '<div class="hpc-actions hpc-actions-bottom">' . DynamicButton::render( [ 'label' => 'Save', 'class' => 'smp-podcast-save-model' ] ) . '<span data-smp-model-status aria-live="polite"></span></div>';
+        echo CoreUi::collapsible( [ 'title' => 'How episodes are stored', 'body_html' => $model_body, 'meta_html' => CoreUi::pill( $models[ $content['post_type'] ], 'success' ), 'open' => true, 'persist_key' => 'smp-podcast-content-model' ] );
 
         $host_body = '<p>The host is optional. It is applied only when the default-host snippet is enabled and a new podcast item has no assigned host.</p>';
         if ( $host_id ) {
@@ -245,7 +259,9 @@ final class Dashboard implements ModuleInterface {
         echo CoreUi::collapsible( [ 'title' => 'Default Host', 'body_html' => $host_body, 'meta_html' => CoreUi::pill( $host_id ? 'Configured' : 'Optional', $host_id ? 'success' : 'warning' ), 'open' => true, 'persist_key' => 'smp-podcast-default-host' ] );
 
         if ( \Hexa\PluginCore\Fields\Field::available() && \Hexa\PluginCore\Fields\Field::available() && \Hexa\PluginCore\Fields\FieldGroups::get_group( PodcastOptionsFieldGroup::GROUP_KEY ) ) {
-            echo '<section class="hpc-card smp-podcast-field-form"><h3>Podcast Data</h3><p>These are the existing saved podcast options. Field names and storage keys remain unchanged.</p>';
+            echo '<section class="hpc-card smp-podcast-field-form"><h3>Podcast Data</h3><p>Podcast settings</p>';
+            // Core prints instructions after the control. Put this introduction directly below its label.
+            echo '<style>.smp-podcast-field-form [data-name="episode_source"]{display:flex;flex-direction:column;align-items:flex-start}.smp-podcast-field-form [data-name="episode_source"]>select{order:1}</style>';
             \Hexa\PluginCore\Fields\Form::render(
                 [
                     'post_id' => PodcastSettings::OPTIONS_POST_ID,

@@ -35,7 +35,7 @@ final class PodcastOptionsFieldGroup {
                             'required'  => 0,
                             'conditional_logic' => 0,
                             'wrapper'   => array('width'=>'','class'=>'','id'=>''),
-                            'message'   => 'Source spreadsheets must be accessible to WP All Import when using that optional import workflow.',
+                            'message'   => 'Share each sheet as Anyone with the link can view, or the import cannot read it.',
                             'new_lines' => 'wpautop',
                             'esc_html'  => 0,
                         ),

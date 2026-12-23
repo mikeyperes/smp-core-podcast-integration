@@ -28,10 +28,13 @@ final class SourceSettings {
         if ( ! isset( $choices[ $selected ] ) ) {
             $choices[ $selected ] = $selected . ' (source unavailable)';
         }
+        // The existing New episode message now holds the comparison for every source.
+        unset( $owners[ Website::MESSAGE_KEY ] );
         $selector = [
             'key' => self::KEY,
             'name' => Registry::FIELD,
-            'label' => 'Episode source',
+            'label' => 'Where new episodes come from',
+            'instructions' => 'Pick the one place new episodes are created. The episode pages and the podcast feed are built from the episodes saved in WordPress.',
             'type' => 'select',
             'required' => 1,
             'choices' => $choices,
@@ -60,15 +63,42 @@ final class SourceSettings {
         return $fields;
     }
 
-    /** Defer readiness checks until rendering, after WordPress registers post types. */
+    /** Build the comparison after WordPress has registered the available editors. */
     public static function describe( array $field ): array {
-        $lines = [];
-        foreach ( Registry::report()['sources'] as $row ) {
-            $status = $row['ready'] ? 'Ready' : 'Not ready. ' . $row['reason'];
-            $lines[] = '<strong>' . esc_html( $row['label'] ) . '</strong> (' . esc_html( $status ) . ') ' . esc_html( $row['description'] );
+        $selected = Registry::selected();
+        $sources = Registry::all();
+        $blocks = [];
+        foreach ( [ Website::ID => $sources[ Website::ID ] ] + $sources as $source ) {
+            $id = $source->id();
+            $state = $selected === $id ? 'In use now' : 'Not in use';
+            $reason = $source->unavailable_reason();
+            $html = '<h4>' . esc_html( $source->label() ) . ' (' . $state . ')</h4>';
+            $html .= self::row( 'What it is', $source->description() );
+            if ( method_exists( $source, 'settings_rows' ) && is_callable( [ $source, 'settings_rows' ] ) ) {
+                foreach ( $source->settings_rows() as $label => $text ) {
+                    if ( is_array( $text ) ) {
+                        $html .= '<p><strong>' . esc_html( $label ) . ':</strong></p>';
+                        foreach ( $text as $item => $detail ) {
+                            $html .= self::row( $item, $detail );
+                        }
+                    } else {
+                        $html .= self::row( $label, $text );
+                    }
+                }
+            }
+            $html .= self::row( 'Status', null === $reason ? 'Ready' : 'Not ready. ' . $reason );
+            if ( Website::ID === $id ) {
+                $html .= $field['message'];
+            }
+            $blocks[] = '<div>' . $html . '</div>';
         }
-        $field['instructions'] = implode( '<br>', $lines );
+        $field['message'] = implode( '', $blocks );
         return $field;
+    }
+
+    /** Keep provider labels and explanations plain text inside the Core message. */
+    private static function row( string $label, string $text ): string {
+        return '<p><strong>' . esc_html( $label ) . ':</strong> ' . esc_html( $text ) . '</p>';
     }
 
     /** Reject unknown submitted IDs while preserving a previously selected offline provider. */
