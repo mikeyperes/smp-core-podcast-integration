@@ -22,10 +22,10 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 - **Code** [Dashboard](src/Admin/Dashboard.php) and [admin styles](assets/admin.css).
 
 ### Podcast settings and sheet columns
-- **Does** Settings stay in one column. Episodes and Hosts each have sharing steps, a link and a live list of fixed headers (34 and 27). Each row starts with ⚪ while unchecked, ✅ when found or ❌ when missing. Required labels stay visible.
+- **Does** Settings stay in one column. Episodes and Hosts each have sharing steps, a link and a live list of fixed headers (33 and 27). A Google Sheets URL appears below its field as a link that opens in a new tab (↗). It follows edits immediately and disappears when cleared or invalid. Each row starts with ⚪ while unchecked, ✅ when found or ❌ when missing. Required labels stay visible.
 - **Switch** Go to Settings → Scale My Podcast → Podcast Settings → Google Sheet. Share each sheet with anyone who has the link as a Viewer, then paste each link.
 - **Use** The administrator check reads only row one of the selected tab. It verifies anonymous access before comparing trimmed, case-sensitive names. Each check opens its list and updates public access and the count in place. Unreadable sheets leave the marks neutral. Episodes need `title` and `Audio File` for Ready. Hosts are optional and require `name` for their own check.
-- **Refresh** Initial loads can reuse a saved result for one hour. Changing the link or choosing Check again refreshes the check. Unsaved previews write no settings or cache entries. No check imports records.
+- **Refresh** Initial loads can reuse a saved result for one hour while the link and column rules match. Changing the link or choosing Check again refreshes the check. Unsaved previews write no settings or cache entries. No check imports records.
 - **Extend** Implement [MappedSource](src/EpisodeSources/MappedSource.php) with `column_maps()` keyed by the preceding field key. Each list supplies an `id`, a `title` and `columns` keyed by fixed header with a boolean required flag. Google Sheet also identifies the saved link option for each list.
 - **Code** [Fixed headers](src/EpisodeSources/SheetColumns.php), [header check](src/EpisodeSources/SheetHeaders.php) and [settings form](src/Admin/SettingsTab.php).
 

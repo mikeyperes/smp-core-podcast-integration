@@ -16,7 +16,6 @@ final class SheetColumns {
         'Categories' => false,
         'Tags' => false,
         'host' => false,
-        'release_date' => false,
         'episode_number' => false,
         'episode_season' => false,
         'episode_duration' => false,

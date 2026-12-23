@@ -129,6 +129,10 @@ final class SettingsTab implements ModuleInterface {
                 $steps = $sheet ? '<ol class="smp-share-steps"><li>Open the sheet, click Share.</li>'
                     . '<li>Set General access to: Anyone with the link, Viewer.</li>'
                     . '<li>Paste the sheet link here.</li></ol>' : '';
+                // Core supplies the new-tab attributes and arrow. The field supplies the live URL.
+                if ( $sheet ) {
+                    $html .= '<template data-smp-link-template>' . CoreUi::external_link( '', '', 'smp-sheet-link' ) . '</template>';
+                }
                 $check = $sheet ? DynamicButton::render( [
                     'label' => 'Check again',
                     'working_label' => 'Checking…',

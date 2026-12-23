@@ -8,20 +8,35 @@ use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
 
 /** Limit the authenticated settings check to a Google CSV export of row one. */
 final class SheetHeaders {
-    /** Bind a short-lived result to the exact saved link without storing the URL or sheet data. */
+    /** Use the same field definition for cached and fresh comparisons. */
+    private static function sheet( string $kind ): array {
+        $lists = array_column( ( new GoogleSheet() )->column_maps(), null, 'id' );
+        if ( ! isset( $lists[ $kind ] ) ) {
+            throw new AjaxFailure( 'Choose a sheet.' );
+        }
+        return $lists[ $kind ];
+    }
+
+    /** Bind the saved result to both the selected tab and its current column rules. */
+    private static function result_key( string $link, array $columns ): string {
+        // Summary: reuse a check only while the same headers and required flags apply.
+        // Issue: link-only results counted removed columns as missing for up to an hour.
+        // Solution: include the declaration so edits invalidate only the affected sheet.
+        // Test: a link-only result cannot report removed columns.
+        return hash( 'sha256', serialize( [ $link, $columns ] ) );
+    }
+
+    /** Read a short-lived check without storing the URL or sheet data. */
     public static function cached( string $kind, string $link ): ?array {
         $entry = get_transient( 'smp_podcast_sheet_' . $kind );
-        return is_array( $entry ) && ( $entry['key'] ?? '' ) === hash( 'sha256', $link ) ? $entry['result'] : null;
+        return is_array( $entry ) && ( $entry['key'] ?? '' ) === self::result_key( $link, self::sheet( $kind )['columns'] )
+            ? $entry['result'] : null;
     }
 
     /** Reuse saved checks on load and keep checks of unsaved links entirely read-only. */
     public static function check( AjaxRequest $request ): array {
         $kind = $request->text( 'sheet', '', 'post' );
-        $lists = array_column( ( new GoogleSheet() )->column_maps(), null, 'id' );
-        if ( ! isset( $lists[ $kind ] ) ) {
-            throw new AjaxFailure( 'Choose a sheet.' );
-        }
-        $list = $lists[ $kind ];
+        $list = self::sheet( $kind );
         $link = trim( $request->text( 'link', '', 'post' ) );
         $url = self::export_url( $link );
         $saved = $link === GoogleSheet::link( $list['option'] );
@@ -38,7 +53,7 @@ final class SheetHeaders {
         }
         $result = self::compare( $list['columns'], self::fetch( $url ) );
         if ( $saved && $link === GoogleSheet::link( $list['option'] ) ) {
-            set_transient( $cache_key, [ 'key' => hash( 'sha256', $link ), 'result' => $result ], HOUR_IN_SECONDS );
+            set_transient( $cache_key, [ 'key' => self::result_key( $link, $list['columns'] ), 'result' => $result ], HOUR_IN_SECONDS );
         }
         return $result;
     }

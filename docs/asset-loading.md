@@ -25,7 +25,7 @@ The single-column dashboard in 3.11.1 and 3.11.2 changes only the existing admin
 | Podcast page without media controls | None | None |
 | Podcast dashboard | admin.css and .js | Same |
 
-Versions 3.12.0 and 3.13.0 keep the 3.11.2 inventory above. The existing settings script updates the Episodes and Hosts marks and Core buttons independently. The existing dashboard admin.js and admin.css target the single-column settings form. Direct and Core AJAX tab loads initialize saved links once. Edits and Check again refresh only their own field through the existing administrator-only dashboard action and nonce. No new front-end scripts or styles load.
+Versions 3.12.0 through 3.14.0 keep the 3.11.2 inventory above. In 3.14.0 the same admin assets update and wrap Core external links under the two Google Sheet fields on Podcast Settings. The existing settings script updates the Episodes and Hosts marks and Core buttons independently. The existing dashboard admin.js and admin.css target the single-column settings form. Direct and Core AJAX tab loads initialize saved links once. Edits and Check again refresh only their own field through the existing administrator-only dashboard action and nonce. No new front-end scripts or styles load.
 
 | Page | 3.10.0 | 3.11.0 |
 | --- | --- | --- |

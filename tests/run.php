@@ -395,7 +395,8 @@ check( 'Episodes sheet link' === $source_fields['episode']['sub_fields'][0]['lab
     && 'Host columns' === $guests['title'] && 'profiles_google_sheet_profiles' === $guests['option']
     && 'guests' === $guests['id'], 'Hosts changes only the displayed labels' );
 check( array_keys( $maps ) === array_slice( $sheet_fields, 0, 2 ), 'column folds follow their existing sheet link fields' );
-check( 34 === count( $episodes['columns'] ) && 27 === count( $guests['columns'] ), 'all episode and guest columns are declared once' );
+check( 33 === count( $episodes['columns'] ) && ! array_key_exists( 'release_date', $episodes['columns'] )
+    && 27 === count( $guests['columns'] ), 'all episode and guest columns are declared once' );
 check( [ 'title', 'Audio File' ] === array_keys( array_filter( $episodes['columns'] ) )
     && [ 'name' ] === array_keys( array_filter( $guests['columns'] ) ), 'only title, Audio File and name are required' );
 foreach ( [ 'episodes', 'guests' ] as $kind ) {
@@ -410,8 +411,14 @@ $sheet_input = [ 'sheet' => 'episodes', 'link' => 'https://docs.google.com/sprea
 $GLOBALS['sheet_fetches'] = 0;
 $GLOBALS['sheet_response'] = [ 'status' => 200, 'content-type' => 'text/csv', 'body' => "title,Audio File,title\nignored" ];
 $result = $sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $sheet_input ) );
-check( $result['public'] && null === $result['reason'] && 32 === count( $result['missing'] )
+check( $result['public'] && null === $result['reason'] && 31 === count( $result['missing'] ) && ! in_array( 'release_date', $result['missing'], true )
     && empty( $GLOBALS['sheet_cache'] ), 'optional gaps allow readiness and unsaved checks leave no cache' );
+// Simulate a check saved before the Episode list changed.
+$GLOBALS['sheet_cache']['smp_podcast_sheet_episodes'] = [
+    'key' => hash( 'sha256', $sheet_input['link'] ),
+    'result' => [ 'missing' => [ 'release_date' ], 'reason' => null ],
+];
+check( null === $sheet_checker::cached( 'episodes', $sheet_input['link'] ), 'a link-only result cannot report removed columns' );
 $GLOBALS['test_options']['option_podcast_episode_google_sheet_posts'] = $sheet_input['link'];
 check( null !== $sheet_source->unavailable_reason(), 'a link alone cannot establish public access' );
 $sheet_checker::check( new Hexa\PluginCore\WpAdminAjax\AjaxRequest( $sheet_input ) );

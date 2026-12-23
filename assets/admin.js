@@ -92,11 +92,33 @@
         }
     }
 
+    // Reflect the current field before a check starts, including edits to the tab fragment.
+    function showSheetLink(group, link) {
+        const template = group.querySelector('[data-smp-link-template]');
+        const current = group.querySelector('.smp-sheet-link');
+        let url;
+        try {
+            url = new URL(link);
+        } catch {
+            // Incomplete input is normal while typing.
+        }
+        if (!url || url.origin !== 'https://docs.google.com' || url.username || url.password
+            || !/^\/spreadsheets\/(?:u\/\d+\/)?d\/[\w-]+(?:\/|$)/.test(url.pathname)) {
+            current?.remove();
+            return;
+        }
+        const anchor = current || template.content.firstElementChild.cloneNode(true);
+        anchor.href = url.href;
+        anchor.textContent = link;
+        if (!current) template.after(anchor);
+    }
+
     // Debounce typing, coalesce input/change, and bypass the saved result on edits and retries.
     function queueSheet(group, mode) {
         const link = group.querySelector('input[type="text"], input[type="url"]').value.trim();
         const previous = sheetRequests.get(group);
         if (previous && previous.link === link && mode !== 'retry') return;
+        showSheetLink(group, link);
         if (previous) clearTimeout(previous.timer);
         const pending = { link: link };
         sheetRequests.set(group, pending);
