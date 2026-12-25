@@ -118,6 +118,9 @@ final class SettingsTab implements ModuleInterface {
                 . '<template data-smp-pill="ready">' . CoreUi::pill( 'Ready', 'success' ) . '</template>'
                 . '<template data-smp-pill="setup">' . CoreUi::pill( 'Setup needed', 'warning' ) . '</template>';
         }
+        if ( $source instanceof GoogleSheet ) {
+            $main .= ScanPanel::render( $source );
+        }
         $advanced = '';
         foreach ( $source->fields() as $definition ) {
             $key = is_array( $definition ) ? (string) ( $definition['key'] ?? '' ) : $definition;

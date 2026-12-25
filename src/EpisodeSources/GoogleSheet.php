@@ -61,8 +61,8 @@ final class GoogleSheet implements MappedSource {
     /** Place each fixed list immediately after the link it describes. */
     public function column_maps(): array {
         return [
-            'field_68490cabe88f' => [ 'id' => 'episodes', 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
-            'field_68490cabe879f' => [ 'id' => 'guests', 'option' => 'profiles_google_sheet_profiles', 'title' => 'Host columns', 'columns' => SheetColumns::GUESTS ],
+            'field_68490cabe88f' => [ 'id' => 'episodes', 'scanner' => Scan\Episodes::class, 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
+            'field_68490cabe879f' => [ 'id' => 'guests', 'scanner' => Scan\Hosts::class, 'option' => 'profiles_google_sheet_profiles', 'title' => 'Host columns', 'columns' => SheetColumns::GUESTS ],
         ];
     }
 

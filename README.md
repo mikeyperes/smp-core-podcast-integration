@@ -16,6 +16,14 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### Sync / Import dry run
+- **Does:** Scans the saved Google Sheet without importing or saving results. Each source row is new, changed, unchanged or blocked. Expand changed rows to compare Site and Sheet for each differing field.
+- **Use:** In Settings → Scale My Podcast → Settings → Google Sheet → Sync / Import, select Episodes or Hosts / guests and press Scan sheet. A changed source or link must be saved first. There is no import action.
+- **Matching:** Episodes prefer the YouTube ID. A unique normalized title can match if either side lacks an ID. Hosts / guests require the exact `name` header and match by normalized name. Conflicting or duplicate matches are flagged. A missing required column blocks all rows. A displayed first cell on a blocked row is context only.
+- **Comparison:** Only declared columns present in the CSV participate. A blank cell can differ from a populated site field. The scanner preserves source row numbers, checks the saved tab and refuses incomplete exports at the 4 MiB limit.
+- **Extend:** Add a structure implementing `Scan\Structure` to its Google Sheet column declaration, with its own identity, field reader and tests. The scan action has the dashboard capability and nonce checks.
+- **Code:** `src/Admin/ScanPanel.php`, `src/EpisodeSources/Scan/`, `tests/scan-episodes.php`, `tests/scan-hosts.php`.
+
 ### Podcast dashboard layout
 - **Does** Overview figures, cards, recent items, player settings and operation results each use a full row at every screen width. Checkboxes stay with their labels. Podcast output inside Shortcodes previews stacks in admin only. Shared Hexa WP Core panels keep their own layout.
 - **Use** Open Settings → Scale My Podcast. The layout applies automatically.

@@ -169,6 +169,31 @@
 .smp-settings .hexa-field,
 .smp-settings .smp-choice,
 .smp-settings :is(input[type="text"], input[type="url"], input[type="file"], select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; }
+/* Stack scan controls and records. Only the two values of one field share a line. */
+.smp-settings .smp-scan { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); max-width: none; scroll-margin-top: 100px; }
+.smp-scan :is(.smp-scan-heading, [data-smp-totals]:not([hidden]), .smp-scan-line) { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.smp-scan .smp-scan-heading { font-size: 15px; }
+.smp-scan select { min-height: 40px; }
+.smp-scan [data-smp-totals] { background: #f3f6fa; border-radius: 8px; padding: 14px; font-variant-numeric: tabular-nums; }
+.smp-scan .smp-scan-item { border-top: 1px solid var(--smp-line); margin: 0; overflow-wrap: anywhere; }
+.smp-scan .smp-scan-line { padding: 14px 4px; }
+.smp-scan .smp-scan-line > span:nth-child(2) { flex: 1 1 14rem; }
+.smp-scan summary.smp-scan-line { cursor: pointer; }
+.smp-scan summary.smp-scan-line::after { content: '+'; font-size: 18px; font-weight: 600; }
+.smp-scan details[open] > summary.smp-scan-line::after { content: '−'; }
+.smp-scan summary.smp-scan-line:hover { background: #f6f8fa; }
+.smp-scan summary:focus-visible { outline: 2px solid var(--hpc-blue, #2271b1); outline-offset: -2px; }
+.smp-scan .smp-scan-issue { color: #a12820; font-weight: 600; }
+.smp-scan .smp-scan-field { margin: 2px 0 16px; }
+.smp-scan .smp-scan-pair { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.smp-scan .smp-scan-pair > div { flex: 1 1 16rem; padding: 12px; border-radius: 6px; background: #f5f6f7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.smp-scan .smp-scan-pair > div + div { background: #eef5ff; }
+.smp-scan .smp-scan-pair strong { display: block; margin-bottom: 6px; color: #445368; }
+.smp-scan [data-hpc-runner-progress] { margin: 0; }
+.smp-scan .hpc-runner-meter span { width: 35%; animation: smp-scan-progress 1.4s ease-in-out infinite alternate; }
+@keyframes smp-scan-progress { to { transform: translateX(185%); } }
+@media (prefers-reduced-motion: reduce) { .smp-scan .hpc-runner-meter span { animation: none; width: 100%; } }
+
 .smp-settings .smp-sheet-link { display: block; overflow-wrap: anywhere; margin: 4px 0 12px; }
 .smp-settings .smp-mapped-field > .hpc-section { margin-top: 12px; }
 .smp-settings .smp-share-steps { margin: 0 0 14px 20px; list-style: decimal; }

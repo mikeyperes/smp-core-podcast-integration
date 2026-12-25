@@ -1,15 +1,15 @@
 <?php
-/** Read the header of a public Google Sheet without importing or saving anything. */
+/** Validate Google Sheet headers and provide the same safe CSV reader for dry runs. */
 
 namespace SMP\Podcast\EpisodeSources;
 
 use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
 
-/** Limit the authenticated settings check to a Google CSV export of row one. */
+/** Keep the row-one check and the uncached scan on the same validated Google export. */
 final class SheetHeaders {
     /** Use the same field definition for cached and fresh comparisons. */
-    private static function sheet( string $kind ): array {
+    public static function sheet( string $kind ): array {
         $lists = array_column( ( new GoogleSheet() )->column_maps(), null, 'id' );
         if ( ! isset( $lists[ $kind ] ) ) {
             throw new AjaxFailure( 'Choose a sheet.' );
@@ -51,7 +51,8 @@ final class SheetHeaders {
             // A failed manual refresh must not leave the previous Ready badge in discovery.
             delete_transient( $cache_key );
         }
-        $result = self::compare( $list['columns'], self::fetch( $url ) );
+        $csv = self::fetch( $url, 65536 );
+        $result = self::compare( $list['columns'], null === $csv ? null : self::parse( $csv ) );
         if ( $saved && $link === GoogleSheet::link( $list['option'] ) ) {
             set_transient( $cache_key, [ 'key' => self::result_key( $link, $list['columns'] ), 'result' => $result ], HOUR_IN_SECONDS );
         }
@@ -75,9 +76,8 @@ final class SheetHeaders {
         ];
     }
 
-    /** Read only the first CSV record anonymously. Transport failures do not prove denial. */
-    private static function fetch( string $url ): ?array {
-        $limit = 65536;
+    /** Fetch a bounded export anonymously. Never compare a truncated sheet. */
+    private static function fetch( string $url, int $limit ): ?string {
         $response = wp_safe_remote_get( $url, [
             'timeout' => 12,
             'limit_response_size' => $limit,
@@ -96,13 +96,22 @@ final class SheetHeaders {
         }
         $body = wp_remote_retrieve_body( $response );
         if ( strlen( $body ) >= $limit ) {
-            throw new AjaxFailure( 'The sheet header is too large to check.' );
+            throw new AjaxFailure( 'The sheet is too large to check.' );
         }
-        return self::parse( $body );
+        return $body;
+    }
+
+    /** Read the saved tab fresh, without using or modifying header-check transients. */
+    public static function rows( string $link ): \Generator {
+        $csv = self::fetch( self::export_url( $link, false ), 4 * 1024 * 1024 );
+        if ( null === $csv ) {
+            throw new AjaxFailure( 'Sheet not readable. Check link sharing.' );
+        }
+        yield from self::records( $csv );
     }
 
     /** Build a fixed HTTPS destination using only a sheet ID and optional numeric tab ID. */
-    public static function export_url( string $link ): string {
+    public static function export_url( string $link, bool $header_only = true ): string {
         $parts = wp_parse_url( trim( $link ) );
         if ( ! $parts || 'https' !== strtolower( $parts['scheme'] ?? '' )
             || isset( $parts['user'] ) || isset( $parts['pass'] ) || isset( $parts['port'] )
@@ -110,7 +119,7 @@ final class SheetHeaders {
             || ! preg_match( '~^/spreadsheets/(?:u/[0-9]+/)?d/([A-Za-z0-9_-]+)(?:/|$)~', $parts['path'] ?? '', $match ) ) {
             throw new AjaxFailure( 'Enter a Google Sheets link.' );
         }
-        $url = 'https://docs.google.com/spreadsheets/d/' . $match[1] . '/export?format=csv&range=1:1';
+        $url = 'https://docs.google.com/spreadsheets/d/' . $match[1] . '/export?format=csv' . ( $header_only ? '&range=1:1' : '' );
         $params = ( $parts['fragment'] ?? '' ) . '&' . ( $parts['query'] ?? '' );
         if ( preg_match( '/(?:^|&)gid=([^&]*)/', $params, $tab ) ) {
             if ( ! preg_match( '/^[0-9]+$/D', $tab[1] ) ) {
@@ -123,12 +132,22 @@ final class SheetHeaders {
 
     /** Read one CSV record, including quoted commas and line breaks, even if the server sends more. */
     public static function parse( string $csv ): array {
+        $headers = self::records( $csv )->current() ?? [];
+        return array_values( array_filter( $headers, 'strlen' ) );
+    }
+
+    /** Preserve blank columns and record numbers across quoted commas and multiline fields. */
+    private static function records( string $csv ): \Generator {
         $stream = fopen( 'php://memory', 'r+' );
         fwrite( $stream, str_starts_with( $csv, "\xEF\xBB\xBF" ) ? substr( $csv, 3 ) : $csv );
         rewind( $stream );
-        $row = fgetcsv( $stream, 0, ',', '"', '' );
-        fclose( $stream );
-        $headers = array_filter( array_map( 'trim', $row ?: [] ), 'strlen' );
-        return array_values( $headers );
+        $number = 0;
+        try {
+            while ( false !== ( $row = fgetcsv( $stream, 0, ',', '"', '' ) ) ) {
+                yield ++$number => array_map( static fn( $cell ) => trim( (string) $cell ), $row );
+            }
+        } finally {
+            fclose( $stream );
+        }
     }
 }

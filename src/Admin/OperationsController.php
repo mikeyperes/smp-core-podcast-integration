@@ -23,6 +23,7 @@ final class OperationsController implements ModuleInterface {
             ]
         ) )->register(
             [
+                'smp_core_podcast_integration_scan_sheet' => [ 'callback' => [ \SMP\Podcast\EpisodeSources\Scan\SheetScan::class, 'run' ] ],
                 'smp_core_podcast_integration_check_sheet' => [ 'callback' => [ \SMP\Podcast\EpisodeSources\SheetHeaders::class, 'check' ] ],
                 'smp_podcast_operation_index' => [ 'callback' => [ $this, 'index' ] ],
                 'smp_podcast_operation_item' => [ 'callback' => [ $this, 'item' ] ],

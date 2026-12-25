@@ -141,8 +141,146 @@
         pending.timer = setTimeout(checkSheet, mode === 'edit' ? 250 : 0, group, pending, mode !== 'load');
     }
 
+    // A stale response must never replace a newer selection or another tab's report.
+    const scans = new WeakMap();
+
+    // Sheet and site content stay plain text, including markup, long URLs and empty values.
+    function scanText(tag, value, className = '') {
+        const node = document.createElement(tag);
+        node.className = className;
+        node.textContent = value;
+        return node;
+    }
+
+    // Display a single field per row and keep the two source labels beside their values.
+    function scanDifference(change) {
+        const field = scanText('div', '', 'smp-scan-field');
+        field.append(scanText('strong', change.field));
+        const pair = scanText('div', '', 'smp-scan-pair');
+        for (const side of ['Site', 'Sheet']) {
+            const value = change[side.toLowerCase()];
+            const cell = scanText('div', '');
+            cell.append(scanText('strong', side), scanText(value === '' ? 'em' : 'span', value === '' ? 'Empty' : value));
+            pair.append(cell);
+        }
+        field.append(pair);
+        return field;
+    }
+
+    // Only changed records expand. Every row keeps its original sheet number.
+    function scanRow(panel, row, problem) {
+        const changed = row.changes.length > 0;
+        const item = scanText(changed ? 'details' : 'div', '', 'smp-scan-item');
+        const heading = scanText(changed ? 'summary' : 'div', '', 'smp-scan-line');
+        heading.append(panel.querySelector('[data-smp-badge="' + row.status + '"]').content.cloneNode(true));
+        heading.append(scanText('span', 'Row ' + row.row + (row.label ? ' · ' + row.label : '')));
+        if (row.reason && row.reason !== problem) heading.append(scanText('span', row.reason, 'smp-scan-issue'));
+        if (changed) heading.append(scanText('span', row.changes.length + (row.changes.length === 1 ? ' field' : ' fields')));
+        item.append(heading);
+        for (const change of row.changes) item.append(scanDifference(change));
+        return item;
+    }
+
+    // Name the exact source and structure before, during and after each request.
+    function scanSelection(panel) {
+        const source = panel.closest('[data-smp-source]');
+        const select = panel.querySelector('[data-smp-structure]');
+        const group = source.querySelector('[data-smp-sheet="' + select.value + '"]');
+        const input = group?.querySelector('input[type="text"], input[type="url"]');
+        const label = panel.querySelector('.smp-scan-heading strong').textContent + ' · ' + select.selectedOptions[0].textContent;
+        const ready = !source.disabled && panel.dataset.savedSource === source.dataset.smpSource
+            && input?.value.trim() && input.value.trim() === input.defaultValue.trim();
+        return { label, ready, sheet: select.value };
+    }
+
+    // Clear previous totals on a source change, unsaved link, new selection or retry.
+    function resetScan(panel) {
+        scans.delete(panel);
+        panel.querySelector('[data-smp-scan-status]').classList.remove('smp-scan-issue');
+        const { label, ready } = scanSelection(panel);
+        const button = panel.querySelector('[data-smp-run-scan]');
+        window.HexaWpCoreDynamicButton?.reset(button);
+        button.disabled = !ready;
+        panel.querySelector('[data-hpc-runner-progress]').hidden = true;
+        panel.querySelector('[data-smp-scan-status]').textContent = label + (ready ? ' · Ready to scan' : ' · Save this source and link first');
+        for (const block of panel.querySelectorAll('[data-smp-totals], [data-smp-rows]')) {
+            block.replaceChildren();
+            block.hidden = true;
+        }
+    }
+
+    // Keep totals above the results, including a sheet-wide validation problem.
+    function showScan(panel, report, label) {
+        const totals = panel.querySelector('[data-smp-totals]');
+        const rows = panel.querySelector('[data-smp-rows]');
+        const status = panel.querySelector('[data-smp-scan-status]');
+        const fragment = document.createDocumentFragment();
+        for (const row of report.rows) fragment.append(scanRow(panel, row, report.problem));
+        for (const [key, name] of Object.entries({ new: 'New', changed: 'Changed', unchanged: 'Unchanged', problems: 'Problems' })) {
+            totals.append(scanText('strong', name + ' ' + report.totals[key]));
+        }
+        totals.hidden = false;
+        rows.replaceChildren(fragment);
+        rows.hidden = !report.rows.length;
+        status.textContent = label + ' · ' + (report.problem || (report.rows.length ? 'Done · ' + report.rows.length + ' rows' : 'No data rows'));
+        status.classList.toggle('smp-scan-issue', Boolean(report.problem));
+    }
+
+    // Read only the saved structure through the existing authenticated dashboard client.
+    async function runScan(panel) {
+        const { label, ready, sheet } = scanSelection(panel);
+        resetScan(panel);
+        if (!ready) return;
+        const current = {};
+        scans.set(panel, current);
+        const button = panel.querySelector('[data-smp-run-scan]');
+        const status = panel.querySelector('[data-smp-scan-status]');
+        const progress = panel.querySelector('[data-hpc-runner-progress]');
+        buttonStart(button, button.dataset.workingLabel);
+        status.textContent = label + ' · Scanning…';
+        progress.querySelector('[data-hpc-runner-progress-text]').textContent = label;
+        progress.hidden = false;
+        try {
+            const report = await request({
+                action: 'smp_core_podcast_integration_scan_sheet', nonce: window.smpPodcastAdmin.nonce, sheet
+            });
+            if (scans.get(panel) === current && panel.isConnected) showScan(panel, report, label);
+        } catch (error) {
+            if (scans.get(panel) !== current || !panel.isConnected) return;
+            status.classList.add('smp-scan-issue');
+            status.textContent = label + ' · ' + (error instanceof TypeError || error instanceof SyntaxError
+                ? 'Could not read the sheet. Try again.' : error.message);
+        } finally {
+            if (scans.get(panel) === current && panel.isConnected) {
+                progress.hidden = true;
+                window.HexaWpCoreDynamicButton?.reset(button);
+                button.disabled = false;
+                scans.delete(panel);
+            }
+        }
+    }
+
+    // Invalidate only the scan whose saved inputs might have changed.
+    function changeScan(event) {
+        const form = event.target.closest('.smp-settings');
+        if (!form || !event.target.closest('[data-smp-structure], [data-smp-sources], [data-smp-sheet]')) return;
+        const panel = form.querySelector('[data-smp-scan]');
+        if (!panel) return;
+        const group = event.target.closest('[data-smp-sheet]');
+        if (!group || group.dataset.smpSheet === panel.querySelector('[data-smp-structure]').value) resetScan(panel);
+    }
+    document.addEventListener('input', changeScan);
+    document.addEventListener('change', changeScan);
+
+    // The Core button has type button so a dry run never submits the enclosing form.
+    document.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-smp-run-scan]');
+        if (button && !button.disabled) runScan(button.closest('[data-smp-scan]'));
+    });
+
     // Check both saved links once when Core mounts the form, including inactive source panels.
     function initializeSheets(root) {
+        for (const panel of root.querySelectorAll('.smp-settings [data-smp-scan]')) resetScan(panel);
         for (const group of root.querySelectorAll('.smp-settings [data-smp-sheet]')) queueSheet(group, 'load');
     }
 

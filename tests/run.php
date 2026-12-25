@@ -483,6 +483,9 @@ check( 21 === count( $platform_fields ) && 20 === count( array_column( $platform
 check( SMP\Podcast\Settings\PodcastSettings::is_link( 'https://open.spotify.com/show/1' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( '#' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'rss' ), 'placeholders do not count as links' );
 check( ! SMP\Podcast\Settings\PodcastSettings::is_link( 'https://example.test/extra words' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'https://bad..host/' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'ftp://example.test' ), 'malformed addresses do not count as links' );
 check( true !== SMP\Podcast\EpisodeSources\SourceSettings::validate( true, 'unknown-source' ), 'undeclared IDs cannot replace the selection' );
+// Run each structure against isolated fixtures before restoring podcast settings.
+require $root . '/tests/scan-episodes.php';
+require $root . '/tests/scan-hosts.php';
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );
