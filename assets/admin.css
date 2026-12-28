@@ -190,7 +190,28 @@
 .smp-scan .smp-scan-pair > div { flex: 1 1 16rem; padding: 12px; border-radius: 6px; background: #f5f6f7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .smp-scan .smp-scan-pair > div + div { background: #eef5ff; }
 .smp-scan .smp-scan-pair strong { display: block; margin-bottom: 6px; color: #445368; }
-.smp-scan [data-hpc-runner-progress] { margin: 0; }
+/* Summary: keep controls and results together while reading long selections.
+ * Issue: the action disappeared below the list and progress changed the height above it.
+ * Solution: reserve two button rows for the Core controls, with a sticky position below the admin bar.
+ * Test: import-screen.php checks the shared stage.
+ */
+.smp-scan .smp-import-stage {
+    position: sticky;
+    top: var(--wp-admin--admin-bar--height, 0px);
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 96px;
+    padding-block: 6px;
+    background: #fff;
+}
+.smp-scan [data-hpc-runner-progress] { margin: 0; padding: 10px; }
+.smp-scan .hpc-runner-progress-copy { min-width: 0; overflow-wrap: anywhere; }
+.smp-scan [data-smp-row] { scroll-margin-top: calc(var(--wp-admin--admin-bar--height, 0px) + 100px); }
+.smp-scan [data-smp-rows] { overflow-anchor: none; }
 .smp-scan.is-scanning .hpc-runner-meter span { width: 35%; animation: smp-scan-progress 1.4s ease-in-out infinite alternate; }
 @keyframes smp-scan-progress { to { transform: translateX(185%); } }
 @media (prefers-reduced-motion: reduce) { .smp-scan.is-scanning .hpc-runner-meter span { animation: none; width: 100%; } }
@@ -436,16 +457,24 @@
 .smp-scan [data-smp-actions]:not([hidden]), .smp-scan [data-smp-attribution], .smp-scan [data-smp-history] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 /* Summary: let Core size the controls.
    Issue: the settings grid stretched every action to the card width.
-   Solution: start-align actions, wrapping only the section selection tools. */
+   Solution: start-align each action and stack the section selection tools. */
 .smp-scan [data-smp-actions]:not([hidden]) { justify-items: start; }
 .smp-scan [data-smp-actions] button { width: auto; max-width: 100%; }
-.smp-scan .smp-scan-tools, .smp-scan [data-smp-counts] { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.smp-scan .smp-scan-tools { margin-bottom: 8px; }
+.smp-scan [data-smp-counts] { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.smp-scan .smp-scan-tools { display: grid; justify-items: start; gap: 6px; margin-bottom: 8px; }
 .smp-scan .smp-scan-tools .hpc-button { font-size: 12px; padding: 6px 9px; min-height: 0; }
 .smp-scan :is([data-smp-rows], .hpc-detail-card-body, .hpc-inline-details-body) { min-width: 0; overflow-wrap: anywhere; }
 .smp-scan [data-smp-rows]:not([hidden]) { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .smp-scan .hpc-detail-card > summary, .smp-scan .hpc-detail-card-side { flex-wrap: wrap; gap: 8px; }
 .smp-scan .hpc-detail-card-side { min-width: 0; max-width: 100%; }
+/* Summary: give changing counts their own line on small screens.
+ * Issue: the first completed badge pushed the row being read down when it joined Pending.
+ * Solution: stack the title and counts from the outset, retaining the Core pills and toggle.
+ */
+@media (max-width: 600px) {
+    .smp-scan .hpc-detail-card-title { flex-basis: 100%; }
+    .smp-scan .hpc-detail-card-side { width: 100%; justify-content: space-between; }
+}
 .smp-scan .hpc-pill, .smp-scan a.smp-sheet-link { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
 .smp-scan .smp-scan-provider, .smp-scan .smp-link-note { color: var(--hpc-muted); }
 .smp-scan .smp-link-note { flex-basis: 100%; font-size: 13px; }
@@ -458,7 +487,7 @@
 .smp-scan [data-smp-attribution] a { width: fit-content; max-width: 100%; }
 
 /* Keep long field values and complete media addresses readable in the import panel. */
-.smp-scan [data-smp-state="working"] { background: #eef6ff; scroll-margin-block: 76px; }
+.smp-scan [data-smp-state="working"] { background: #eef6ff; }
 .smp-scan .smp-result { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 18px; }
 .smp-scan .smp-result > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .smp-scan .smp-result-field { white-space: pre-wrap; }

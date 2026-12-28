@@ -75,7 +75,10 @@ use SMP\Podcast\Tests\{FixtureSource, FixtureStructure};
     $engine->confirm( $ticket );
     $GLOBALS['cache_cleared'] = [];
     $GLOBALS['test_add_post_meta_failures']['91000:_smp_import_key'] = 2;
-    $engine->step( $ticket );
+    $failed = $engine->step( $ticket )['finished']['row'];
+    check( 'failed' === $failed['status'] && $failed['reason']
+        && $failed === ( new Engine( $source ) )->overview()['last']['sections']['guests']['rows'][0],
+        'A failed step exposes its reason immediately and after reloading the checkpoint' );
     check( ! $GLOBALS['import_posts'] && ! get_post_meta( 91000, '_smp_import_key', false )
         && ! array_diff( [ 'posts:91000', 'post_meta:91000', 'relationships:podcast-guest:91000', 'post queries', 'term queries' ], $GLOBALS['cache_cleared'] ),
         'Rolled-back guest leaves no site record, metadata or cached match' );

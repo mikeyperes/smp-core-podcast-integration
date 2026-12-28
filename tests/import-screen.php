@@ -15,4 +15,13 @@
         check( ! preg_match( '/\b(?:episodes|hosts|guests)\b/i', file_get_contents( $root . '/src/' . $file . '.php' ) ), $file . ' does not name a built-in structure' );
     }
     check( ! preg_match( '/\b(?:episodes|hosts|guests)\b/i', $js ), 'Admin script derives section names from the structures' );
+    // The live and saved views share disclosure and placement rules.
+    check( str_contains( $js, 'if (finished) item.open = true;' ) && str_contains( $js, 'fold.open = true;' )
+        && ! str_contains( $js, 'fold.open = false;' ), 'Last import and finished receipts start expanded' );
+    check( str_contains( $panel, 'class="smp-import-stage"' ) && strpos( $panel, 'data-smp-actions="review"' ) < strpos( $panel, 'data-smp-rows' )
+        && strpos( $panel, 'TaskRunner::progress' ) < strpos( $panel, 'data-smp-rows' ),
+        'Review, confirmation and progress share one stage above the record list' );
+    check( ! str_contains( $js, 'item.scrollIntoView' ) && str_contains( $js, 'keepPlace(panel, () => updateRun(' )
+        && str_contains( $js, "if (action === 'scan') {" . "\n            state.renderedRun = null;" ),
+        'Only a fresh scan hides the list and no step forces the working row into view' );
 } )();

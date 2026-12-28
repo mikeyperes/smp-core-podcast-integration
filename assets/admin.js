@@ -153,15 +153,15 @@
         return node;
     }
 
-    // Display a single field per row and keep the two source labels beside their values.
-    function scanDifference(change) {
+    // Stack each comparison and make addresses usable in the review as well as the result.
+    function scanDifference(panel, change) {
         const field = scanText('div', '', 'smp-scan-field');
         field.append(scanText('strong', change.field));
         const pair = scanText('div', '', 'smp-scan-pair');
         for (const side of ['Site', 'Source']) {
             const value = side === 'Site' ? change.site : change.source;
             const cell = scanText('div', '');
-            cell.append(scanText('strong', side), scanText(value === '' ? 'em' : 'span', value === '' ? 'Empty' : value));
+            cell.append(scanText('strong', side), value === '' ? scanText('em', 'Empty') : resultText(panel, value));
             pair.append(cell);
         }
         field.append(pair);
@@ -179,6 +179,17 @@
         return link;
     }
 
+    // Link individual web addresses inside multi-value fields and warnings without parsing source HTML.
+    function resultText(panel, value) {
+        // Preserve punctuation that belongs to a complete address, including a closing parenthesis.
+        if (/^https?:\/\/[^\s<>"']+$/i.test(value)) return resultLink(panel, value);
+        const text = scanText('span', '');
+        for (const part of String(value ?? '').split(/(https?:\/\/[^\s<>"']*[^\s<>"'.,;!?)])/gi)) {
+            if (part) text.append(/^https?:\/\//i.test(part) ? resultLink(panel, part) : part);
+        }
+        return text;
+    }
+
     // Keep complete addresses visible, including previews of unpublished records.
     function objectLine(panel, object, title) {
         const line = scanText('div', '', 'smp-result-object');
@@ -191,17 +202,25 @@
     // Render the same server readbacks for a new result and the saved report.
     function rowDetails(panel, row) {
         const body = scanText('div', '', 'smp-result');
-        if (row.reason) body.append(scanText('div', row.reason, row.warning || row.status === 'failed' ? 'smp-scan-issue' : ''));
+        if (row.reason) {
+            const note = resultText(panel, row.reason);
+            if (row.warning || row.status === 'failed') note.classList.add('smp-scan-issue');
+            body.append(note);
+        }
         if (row.record) body.append(objectLine(panel, row.record, 'Record'));
         for (const [field, value] of Object.entries(row.fields || {})) {
             const line = scanText('div', '', 'smp-result-field');
-            line.append(scanText('strong', field), resultLink(panel, value));
+            line.append(scanText('strong', field), resultText(panel, value));
             body.append(line);
         }
         for (const asset of row.assets || []) {
             const line = scanText('div', '', 'smp-result-asset');
             line.append(scanText('strong', asset.field + ' · ' + asset.status + (asset.id ? ' #' + asset.id : '')));
-            if (asset.reason) line.append(scanText('span', asset.reason, 'smp-scan-issue'));
+            if (asset.reason) {
+                const note = resultText(panel, asset.reason);
+                note.classList.add('smp-scan-issue');
+                line.append(note);
+            }
             if (/^https?:\/\//i.test(asset.thumbnail || '')) {
                 const image = document.createElement('img');
                 image.alt = asset.field;
@@ -229,7 +248,11 @@
         const item = scanText(changed ? 'details' : 'div', '', 'smp-scan-item');
         item.dataset.smpRow = row.row;
         item.dataset.smpState = row.status;
-        if (finished) item.open = row.status === 'failed' || !!row.warning || (!!row.reason && ['created', 'updated'].includes(row.status));
+        // Summary: present the entire receipt as soon as a result exists.
+        // Issue: successful writes hid every field and image behind a closed summary.
+        // Solution: open terminal rows in the one renderer used by steps, reloads and history.
+        // Test: import-live.php checks receipts and import-screen.php checks disclosure defaults.
+        if (finished) item.open = true;
         const heading = scanText(changed ? 'summary' : 'div', '', 'smp-scan-line');
         heading.append(panel.querySelector('[data-smp-badge="' + row.status + '"]').content.cloneNode(true));
         heading.append(scanText('span', 'Row ' + row.row + (row.label ? ' · ' + row.label : '')));
@@ -243,7 +266,7 @@
         }
         item.append(heading);
         if (finished) item.append(rowDetails(panel, row));
-        for (const change of row.changes) item.append(scanDifference(change));
+        for (const change of row.changes) item.append(scanDifference(panel, change));
         return item;
     }
 
@@ -280,7 +303,6 @@
         for (const section of Object.values(sections)) {
             const line = scanText('div', '', 'smp-scan-heading');
             line.append(scanText('strong', section.source.structure), sheetTitle(panel, section.source));
-            counts(panel, line, section);
             box.append(line);
         }
     }
@@ -356,7 +378,7 @@
         box.replaceChildren();
         if (box.hidden) return;
         const fold = component(panel, 'section');
-        fold.open = false;
+        fold.open = true;
         fold.querySelector('.hpc-detail-card-title').textContent = 'Last import';
         for (const [id, section] of Object.entries(last.sections)) {
             fold.querySelector('.hpc-detail-card-body').append(sectionView(panel, id, section, 'finished'));
@@ -372,7 +394,6 @@
             && Array.from(inputs).every(input => input.value.trim() === input.defaultValue.trim());
         const state = {provider: source.dataset.smpSource, picked: new Set()};
         clearTimeout(scans.get(panel)?.timer);
-        scans.get(panel)?.scroll?.abort();
         scans.set(panel, state);
         importActions(panel, 'scan');
         const button = panel.querySelector('[data-smp-import="scan"]');
@@ -380,6 +401,7 @@
         panel.querySelector('[data-smp-attribution]').replaceChildren();
         for (const block of panel.querySelectorAll('[data-smp-rows], [data-smp-history]')) {
             block.replaceChildren();
+            block.inert = false;
             block.hidden = true;
         }
         panel.querySelector('[data-hpc-runner-progress]').hidden = true;
@@ -430,11 +452,11 @@
     // Use server-issued rows and the registered labels for the complete review.
     function renderImport(panel, state, data, phase) {
         const rows = panel.querySelector('[data-smp-rows]');
+        runners.get(panel).hideProgress();
         rows.replaceChildren();
         rows.hidden = false;
         importStatus(panel);
         if (phase === 'scan') {
-            attribution(panel, data.sections);
             state.index = new Map();
             for (const [id, section] of Object.entries(data.sections)) {
                 for (const row of section.rows) state.index.set(id + ':' + row.row, row);
@@ -444,7 +466,6 @@
             if (labels.length > 1) rows.append(scanText('div', labels[0] + ' are imported first, then ' + labels.slice(1).join(', then ').toLowerCase() + '.'));
         } else {
             panel.querySelector('[data-smp-history]').hidden = true;
-            attribution(panel, data.sections);
         }
         for (const [id, section] of Object.entries(data.sections)) rows.append(sectionView(panel, id, section, phase));
         if (phase === 'scan') {
@@ -478,33 +499,71 @@
         renderImport(panel, null, {sections}, 'running');
     }
 
-    // Follow the active row until the operator takes control of scrolling.
-    function followRun(state) {
-        state.scroll?.abort();
-        state.scroll = new AbortController();
-        const stop = () => state.scroll.abort();
-        const options = {passive: true, signal: state.scroll.signal};
-        for (const event of ['wheel', 'touchmove']) window.addEventListener(event, stop, options);
-        window.addEventListener('pointerdown', event => {
-            if (event.clientX >= document.documentElement.clientWidth) stop();
-        }, options);
-        window.addEventListener('keydown', event => {
-            if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) stop();
-        }, options);
+    // Summary: hold the visible row still when an earlier result expands.
+    // Issue: following each working row took readers away from completed media and fields.
+    // Solution: compensate only for displacement of the same visible record during a synchronous update.
+    // Test: import-screen.php guards against automatic following.
+    function keepPlace(panel, update, transition = false) {
+        const rows = panel.querySelector('[data-smp-rows]');
+        const stage = panel.querySelector('.smp-import-stage');
+        const edge = stage.getBoundingClientRect().bottom;
+        const selecting = transition && rows.querySelector('[data-smp-pick]');
+        let anchor;
+        if (edge > 0 && edge < innerHeight && rows.getBoundingClientRect().top < edge) {
+            for (const item of rows.querySelectorAll('[data-smp-row]')) {
+                const rect = item.getBoundingClientRect();
+                if (!rect.height || rect.bottom <= edge) continue;
+                if (rect.top >= innerHeight) break;
+                // A deselected row disappears from review. Prefer a checked neighbor still in view.
+                if (selecting && !item.querySelector('[data-smp-pick]:checked')) continue;
+                const section = item.closest('[data-smp-section-id]').dataset.smpSectionId;
+                anchor = {section, row: item.dataset.smpRow, top: rect.top};
+                // A clipped summary can vanish behind the sticky controls as it shrinks.
+                // Prefer the next complete row on a phase change, unless reading an open detail.
+                if (!transition || item.open || rect.top >= edge) break;
+            }
+        }
+        update();
+        const target = anchor && rows.querySelector('[data-smp-section-id="' + CSS.escape(anchor.section)
+            + '"] [data-smp-row="' + CSS.escape(anchor.row) + '"]');
+        if (target?.getClientRects().length) {
+            const delta = target.getBoundingClientRect().top - anchor.top;
+            if (Math.abs(delta) >= 1) window.scrollBy({top: delta, behavior: 'instant'});
+            return;
+        }
+        // Only a press can reveal a missing list, never a background update. Cover a button
+        // pressed at the bottom edge and a review that removed every visible row.
+        if (!transition || edge <= 0) return;
+        const first = rows.querySelector('[data-smp-state="working"]') || rows.querySelector('[data-smp-row]');
+        if (!first) return;
+        const top = first.getBoundingClientRect().top;
+        const bottom = stage.getBoundingClientRect().bottom;
+        if (top >= innerHeight || rows.getBoundingClientRect().bottom <= bottom || stage.getBoundingClientRect().top < 0) {
+            const offset = parseFloat(getComputedStyle(stage).top) || 0;
+            const start = first.dataset.smpState === 'working' ? top : rows.getBoundingClientRect().top;
+            window.scrollBy({top: start - stage.offsetHeight - offset, behavior: 'instant'});
+        }
     }
 
     // Replace only a row with a new state so expanded results stay open as the run advances.
-    function paintRow(panel, fold, row, working, follow) {
+    function paintRow(panel, fold, row, working) {
         const previous = fold.querySelector('[data-smp-row="' + Number(row.row) + '"]');
         const status = working ? 'working' : row.status;
         if (!previous || previous.dataset.smpState === status) return;
         const item = scanRow(panel, {...row, status});
         previous.replaceWith(item);
-        if (working && follow) item.scrollIntoView({block: 'nearest', behavior: 'instant'});
     }
 
     // Use the checkpoint to reconcile both single-step replies and a complete reloaded overview.
     function showRun(panel, state, run, active) {
+        // On confirmation the server adds unselected rows back. Reveal the first working row
+        // if those rows put the entire selection below the viewport, once for this ticket.
+        const starting = active && state.review?.token === run.token && state.renderedRun !== run.token;
+        keepPlace(panel, () => updateRun(panel, state, run, active), starting);
+    }
+
+    // Apply the authoritative checkpoint without replacing unchanged completed cards.
+    function updateRun(panel, state, run, active) {
         const runner = runners.get(panel);
         const rows = panel.querySelector('[data-smp-rows]');
         if (state.renderedRun !== run.token) {
@@ -512,7 +571,6 @@
             state.renderedRun = run.token;
         }
         state.run = run;
-        attribution(panel, run.sections);
         for (const fold of rows.querySelectorAll('[data-smp-section-id]')) {
             const id = fold.dataset.smpSectionId;
             const section = run.sections[id];
@@ -523,7 +581,7 @@
             const changed = run.finished?.section === id ? [run.finished.row] : [];
             const updates = section.rows || changed.concat(next ? [next] : []);
             for (const row of updates) {
-                paintRow(panel, fold, row, active && row.row === next?.row, state.scroll && !state.scroll.signal.aborted);
+                paintRow(panel, fold, row, active && row.row === next?.row);
             }
         }
         importActions(panel);
@@ -564,6 +622,7 @@
         const state = scans.get(panel);
         if (!state || state.busy) return;
         const action = button.dataset.smpImport;
+        const hadFocus = document.activeElement === button;
         const runner = runners.get(panel);
         const payload = {provider: state.provider};
         const current = () => scans.get(panel) === state && panel.isConnected;
@@ -576,14 +635,17 @@
             }
             return updatePicked(panel, state);
         }
-        if (action === 'back') return renderImport(panel, state, state.scan, 'scan');
+        if (action === 'back') return keepPlace(panel, () => renderImport(panel, state, state.scan, 'scan'));
         state.busy = true;
         importActions(panel);
         importStatus(panel);
         clearTimeout(state.timer);
         const rows = panel.querySelector('[data-smp-rows]');
-        if (action === 'confirm' || action === 'resume') followRun(state);
-        else {
+        // Summary: keep selection rows visible until the review has arrived.
+        // Issue: hiding the list collapsed the page onto unrelated settings during the request.
+        // Solution: only a fresh scan clears results. Review and Confirm swap in place.
+        // Test: import-screen.php covers the transition and progress layout.
+        if (action === 'scan') {
             state.renderedRun = null;
             rows.hidden = true;
         }
@@ -602,12 +664,19 @@
                     renderImport(panel, state, state.scan, 'scan');
                 }
             } else if (action === 'review') {
+                // Prevent changing the selection after its ticket has been sent.
+                rows.inert = true;
                 runner.progress(0, 0, 'Preparing review…');
                 state.review = await runner.post(importAction, {...payload, phase: 'review', ticket: state.scan.token, rows: [...state.picked].join(',')});
-                if (current()) renderImport(panel, state, state.review, 'review');
+                if (current()) {
+                    keepPlace(panel, () => renderImport(panel, state, state.review, 'review'), true);
+                    if (hadFocus && document.activeElement === document.body) {
+                        panel.querySelector('[data-smp-import="confirm"]').focus({preventScroll: true});
+                    }
+                }
             } else {
                 if (action === 'confirm') {
-                    pendingReview(panel, state.review);
+                    keepPlace(panel, () => pendingReview(panel, state.review), true);
                     runner.progress(0, 0, 'Checking for changes…');
                     state.run = await runner.post(importAction, {...payload, phase: 'confirm', ticket: state.review.token});
                 }
@@ -627,16 +696,19 @@
             if (current()) {
                 if (state.run && !state.run.done) observeRun(panel, state, {...state.run, working: false});
                 else {
-                    if (action === 'confirm') renderImport(panel, state, state.review, 'review');
-                    importActions(panel, 'scan');
+                    if (action === 'confirm') keepPlace(panel, () => renderImport(panel, state, state.review, 'review'), true);
+                    else if (action === 'review') importActions(panel, 'scan', 'pick');
+                    else importActions(panel, 'scan');
                 }
                 importStatus(panel, error.message, true);
             }
         } finally {
             runner.end();
-            state.scroll?.abort();
             state.busy = false;
-            if (current()) runner.hideProgress();
+            if (current()) {
+                rows.inert = false;
+                runner.hideProgress();
+            }
         }
     }
 

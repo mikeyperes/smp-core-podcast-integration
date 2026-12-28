@@ -8,7 +8,7 @@ Each episode shows the people already on the site, the people this import can ad
 
 A completed scan selects every new or changed record. The review count includes required references once. Clear, Select new and Select changed apply to one section. Back retains manual changes. Only Confirm import starts the run.
 
-Each section shows its remaining and completed counts. The active browser advances one locked request at a time. Another tab reads the current operator’s checkpoints and can resume a paused import. Scrolling away stops automatic following. Expanding a result shows saved field values, edit and public or preview links, related records, terms and media. Each attachment includes the local and source addresses and its added or reused disposition. Failures and warnings expand automatically. Last import retains the same results for 24 hours.
+Each section shows its remaining and completed counts. The active browser advances one locked request at a time. Another tab reads the current operator’s checkpoints and can resume a paused import. Review, Confirm and progress share the same space above the list. Each finished row opens in place with its saved field values, edit and public or preview links, related records, terms and media. Incoming updates keep the visible record in place while earlier rows expand. Each attachment includes the local and source addresses and its added or reused disposition. Failed rows show their reason. Last import opens with the same details for 24 hours.
 
 ## Add a source
 

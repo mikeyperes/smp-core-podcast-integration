@@ -32,13 +32,18 @@ final class ScanPanel {
             . esc_attr( Registry::selected() ) . '" aria-label="Sync / Import">'
             . '<div class="smp-scan-provider">' . esc_html( $source->label() ) . '</div>'
             . '<div data-smp-attribution></div>'
-            . '<div data-smp-actions="scan">' . self::button( 'scan', 'Scan' ) . '</div>'
-            . '<div role="status" aria-atomic="true" data-smp-scan-status hidden></div>'
-            . TaskRunner::progress( [ 'title' => 'Reading source…', 'stop' => true ] )
-            . '<div data-smp-rows hidden></div>'
+            // Summary: share one position for all actions and progress above the list.
+            // Issue: replacing a long selection left the next step far from the pressed control.
+            // Solution: keep Core controls in one stable region across every phase.
+            // Test: import-screen.php checks the control order.
+            . '<div class="smp-import-stage">'
             . '<div data-smp-actions="pick" hidden>' . self::button( 'review', 'Review import (0)' ) . '</div>'
             . '<div data-smp-actions="review" hidden>' . self::button( 'confirm', 'Confirm import' ) . self::button( 'back', 'Back' ) . '</div>'
             . '<div data-smp-actions="resume" hidden>' . self::button( 'resume', 'Resume import' ) . '</div>'
+            . '<div data-smp-actions="scan">' . self::button( 'scan', 'Scan' ) . '</div>'
+            . '<div role="status" aria-atomic="true" data-smp-scan-status hidden></div>'
+            . TaskRunner::progress( [ 'title' => 'Reading source…', 'stop' => true ] )
+            . '</div><div data-smp-rows hidden></div>'
             . '<div data-smp-history hidden></div>'
             . '<template data-smp-section>' . CoreUi::detail_card( [ 'open' => true, 'meta_html' => '<span data-smp-counts></span>' ] ) . '</template>'
             . '<template data-smp-fold>' . CoreUi::inline_details( '', '' ) . '</template>'

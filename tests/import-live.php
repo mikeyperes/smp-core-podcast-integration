@@ -67,7 +67,13 @@ use SMP\Podcast\Tests\FixtureSource;
     $GLOBALS['interrupt_checkpoint'] = true;
     import_rejects( static fn() => $engine->step( $ticket ), 'Interrupted checkpoint', 'Interrupt after writing relationships and terms' );
     unset( $GLOBALS['interrupt_checkpoint'] );
-    $second = $engine->step( $ticket )['finished']['row'];
+    // Resume in a fresh request and retain both the new and earlier receipts.
+    $resumed = ( new Engine( $source ) )->step( $ticket );
+    $second = $resumed['finished']['row'];
+    $paused = ( new Engine( $source ) )->overview()['last'];
+    check( $paused['sections']['guests']['rows'][0] === $row && $paused['sections']['episodes']['rows'][0] === $second
+        && 'pending' === $paused['sections']['episodes']['rows'][1]['status'] && ! $paused['working'],
+        'Resumed checkpoint restores both completed receipts while another row remains pending' );
     check( 91000 === $second['people'][0]['id'] && get_preview_post_link( 91000 ) === $second['people'][0]['url']
         && 'River' === $second['fields']['guest'], 'Recovered linked people keep their site IDs and addresses' );
     check( [ 'Travel', 'News' ] === array_column( $second['terms'], 'name' )
@@ -77,6 +83,19 @@ use SMP\Podcast\Tests\FixtureSource;
     check( 'skipped' === $skipped['status'] && $skipped['reason'] && $end['finished']['row']['warning']
         && ! $end['next'], 'Skipped asset reports its reason and warning' );
     check( $end === ( new Engine( $source ) )->overview()['last'], 'Last import preserves all row details after reload' );
+    // Each step must already contain exactly the full details retained by Last import.
+    $last = ( new Engine( $source ) )->overview()['last'];
+    foreach ( [ $step, $resumed, $end ] as $reply ) {
+        $finished = $reply['finished'];
+        $number = $finished['row']['row'];
+        $saved = array_column( $last['sections'][ $finished['section'] ]['rows'], null, 'row' )[ $number ];
+        check( $saved === $finished['row'] && isset( $saved['record']['id'], $saved['record']['edit'], $saved['record']['url'],
+            $saved['fields'], $saved['assets'], $saved['people'], $saved['terms'], $saved['warning'], $saved['reason'] ),
+            'Complete live receipt matches saved row ' . $finished['section'] . ':' . $number );
+    }
+    $failure = $last['sections']['guests']['rows'][1];
+    check( 'failed' === $failure['status'] && $failure['reason'] && $failure === $start['sections']['guests']['rows'][1],
+        'A rejected row retains its reason from confirmation through Last import' );
     $source->rows['guests']['one']['Title_custom_field'] = 'Editor';
     $source->rows['guests']['four'] = [ 'name' => 'Robin' ];
     unset( $source->rows['episodes']['three']['Image Featured'] );
