@@ -177,7 +177,7 @@
 .smp-scan [data-smp-totals] { background: #f3f6fa; border-radius: 8px; padding: 14px; font-variant-numeric: tabular-nums; }
 .smp-scan .smp-scan-item { border-top: 1px solid var(--smp-line); margin: 0; overflow-wrap: anywhere; }
 .smp-scan .smp-scan-line { padding: 14px 4px; }
-.smp-scan .smp-scan-line > span:nth-child(2) { flex: 1 1 14rem; }
+.smp-scan .smp-scan-line > span:nth-of-type(2) { flex: 1 1 14rem; }
 .smp-scan summary.smp-scan-line { cursor: pointer; }
 .smp-scan summary.smp-scan-line::after { content: '+'; font-size: 18px; font-weight: 600; }
 .smp-scan details[open] > summary.smp-scan-line::after { content: '−'; }
@@ -434,7 +434,7 @@
 .smp-scan [hidden] { display: none !important; }
 .smp-scan [data-smp-actions]:not([hidden]), .smp-scan [data-smp-attribution], .smp-scan [data-smp-history] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 .smp-scan [data-smp-actions] button { width: 100%; justify-content: center; }
-.smp-scan .smp-pick { display: block; padding: 12px 4px 0; }
+.smp-scan [data-smp-pick] { margin: 0; flex: none; }
 .smp-scan [data-smp-history] { padding-top: 12px; border-top: 1px solid var(--smp-line); }
 .smp-scan [data-smp-history] summary { cursor: pointer; font-weight: 600; }
 .smp-scan [data-smp-attribution] a { width: fit-content; max-width: 100%; }

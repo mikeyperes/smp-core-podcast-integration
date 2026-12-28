@@ -208,11 +208,24 @@ const HOUR_IN_SECONDS = 3600;
 /** Return the fixture for this saved-link check. */
 function get_transient( string $key ): mixed { return $GLOBALS['sheet_cache'][ $key ] ?? false; }
 /** Model the short-lived result without saving WordPress options. */
-function set_transient( string $key, mixed $value, int $ttl ): bool { $GLOBALS['sheet_cache'][ $key ] = $value; return $ttl > 0; }
+function set_transient( string $key, mixed $value, int $ttl ): bool {
+    if ( ! empty( $GLOBALS['interrupt_checkpoint'] ) && isset( $value['processed'] ) && $value['processed'] > 0 ) {
+        throw new RuntimeException( 'Interrupted checkpoint' );
+    }
+    $GLOBALS['sheet_cache'][ $key ] = $value;
+    return $ttl > 0;
+}
 /** Clear a stale result on explicit retry. */
 function delete_transient( string $key ): bool { unset( $GLOBALS['sheet_cache'][ $key ] ); return true; }
 /** Count outbound requests and provide a deterministic first row. */
-function wp_safe_remote_get( string $url, array $args ): array|WP_Error { ++$GLOBALS['sheet_fetches']; return $GLOBALS['sheet_response']; }
+function wp_safe_remote_get( string $url, array $args ): array|WP_Error {
+    ++$GLOBALS['sheet_fetches'];
+    if ( str_ends_with( $url, '/edit' ) && isset( $GLOBALS['title_response'] ) ) {
+        ++$GLOBALS['title_requests'];
+        return $GLOBALS['title_response'];
+    }
+    return $GLOBALS['sheet_response'];
+}
 /** The fixture models HTTP responses, without transport errors. */
 function is_wp_error( mixed $response ): bool { return $response instanceof WP_Error; }
 /** Supply the response code for the simulated export. */
@@ -527,6 +540,11 @@ require $root . '/tests/import-media.php';
 require $root . '/tests/import-source.php';
 require $root . '/tests/import-engine.php';
 require $root . '/tests/import-access.php';
+require $root . '/tests/import-extension.php';
+require $root . '/tests/import-recovery.php';
+require $root . '/tests/import-rollback.php';
+require $root . '/tests/import-title.php';
+require $root . '/tests/import-screen.php';
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );

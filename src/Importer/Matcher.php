@@ -8,7 +8,7 @@ use SMP\Podcast\Importer\Structures\Structure;
 final class Matcher {
     /** Return one unique candidate or an explanation for every source row. */
     public static function resolve( Structure $structure, Dataset $data, iterable $site, string $scope ): array {
-        $index = $primary = $states = $frequency = $matches = $used = [];
+        $index = $primary = $states = $frequency = $primaryCounts = $matches = $used = [];
         foreach ( $site as $id => $values ) {
             $keys = $structure->keys( $values );
             $primary[ $id ] = $keys[0] ?? '';
@@ -21,6 +21,13 @@ final class Matcher {
             $keys = $structure->keys( $record->values );
             $stable = 'source:' . hash( 'sha256', serialize( [ $scope, $structure->definition()['id'], $record->identity ] ) );
             $all = array_merge( [ $stable ], $keys );
+            // Summary: count a fallback only when at least one row needs it.
+            // Issue: different interviews with distinct strong IDs can share the same title.
+            // Solution: track primary keys separately, without weakening duplicate ID checks.
+            // Test: scan-episodes.php covers distinct videos, missing IDs and repeated IDs.
+            foreach ( array_slice( $all, 0, 2 ) as $key ) {
+                $primaryCounts[ $key ] = true;
+            }
             foreach ( $all as $key ) {
                 $frequency[ $key ] = 1 + ( $frequency[ $key ] ?? 0 );
             }
@@ -46,7 +53,7 @@ final class Matcher {
         }
         foreach ( $matches as &$match ) {
             foreach ( $match['keys'] as $key ) {
-                if ( $frequency[ $key ] > 1 ) {
+                if ( $frequency[ $key ] > 1 && isset( $primaryCounts[ $key ] ) ) {
                     $match['reason'] = 'Duplicate source entry';
                     break;
                 }

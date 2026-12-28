@@ -61,11 +61,25 @@ final class GoogleSheet implements MappedSource, ImportSource {
         return array_merge( array_keys( $this->column_maps() ), [ 'field_import_settings_episode', 'field_import_settings_profiles' ] );
     }
 
+    /** Keep every workbook setting in the provider that owns it. */
+    private function bindings(): array {
+        // Summary: resolve saved workbook links by structure ID.
+        // Issue: other sources inherited provider-specific settings from neutral definitions.
+        // Solution: a provider filter owns link fields and settings independently of structures.
+        // Test: import-source.php checks the entire importer tree for provider settings.
+        return apply_filters( 'smp_core_podcast_integration_google_sheet_bindings', [
+            'episodes' => [ 'field' => 'field_68490cabe88f', 'option' => 'episode_google_sheet_posts' ],
+            'guests' => [ 'field' => 'field_68490cabe879f', 'option' => 'profiles_google_sheet_profiles' ],
+        ] );
+    }
+
     /** Place each fixed list immediately after the link it describes. */
     public function column_maps(): array {
         $maps = [];
+        $bindings = $this->bindings();
         foreach ( Catalog::all() as $structure ) {
             $info = $structure->definition();
+            $info += $bindings[ $info['id'] ] ?? [];
             if ( isset( $info['field'], $info['option'] ) ) {
                 $maps[ $info['field'] ] = $info + [ 'scanner' => get_class( $structure ) ];
             }
@@ -75,12 +89,21 @@ final class GoogleSheet implements MappedSource, ImportSource {
 
     /** Only read a saved link that validates against the fixed export origin. */
     private function saved( Structure $structure ): string {
-        $link = self::link( $structure->definition()['option'] ?? '' );
+        $binding = $this->bindings()[ $structure->definition()['id'] ] ?? null;
+        if ( ! $binding ) {
+            throw new AjaxFailure( 'No sheet configured for this structure.' );
+        }
+        $link = self::link( $binding['option'] );
         if ( '' === $link ) {
             throw new AjaxFailure( 'Save a sheet link first.' );
         }
         SheetHeaders::export_url( $link, false );
         return $link;
+    }
+
+    /** Saved identity is independent of optional title discovery. */
+    public function identity( Structure $structure ): string {
+        return SheetHeaders::export_url( $this->saved( $structure ), false );
     }
 
     /** Name the exact workbook and tab without sending user credentials to the provider. */
@@ -90,15 +113,24 @@ final class GoogleSheet implements MappedSource, ImportSource {
         $key = 'smp_podcast_title_' . md5( $url );
         $title = get_transient( $key );
         if ( ! $title ) {
-            $response = wp_safe_remote_get( explode( '/export?', $url )[0] . '/edit', [
-                'timeout' => 8, 'limit_response_size' => 262144,
-            ] );
-            if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response )
-                || ! preg_match( '~<title[^>]*>(.*?) - Google Sheets</title>~is', wp_remote_retrieve_body( $response ), $match ) ) {
-                throw new AjaxFailure( 'Cannot verify the sheet title. Check sharing and try again.' );
+            // Summary: presentation metadata is optional.
+            // Issue: quota or HTML changes could prevent a valid CSV import.
+            // Solution: use the validated saved address when a short title request fails.
+            // Test: import-google.php covers missing and changed titles across requests.
+            $title = $link;
+            try {
+                $response = wp_safe_remote_get( explode( '/export?', $url )[0] . '/edit', [
+                    'timeout' => 4, 'limit_response_size' => 262144,
+                ] );
+                if ( ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response )
+                    && preg_match( '~<title[^>]*>(.*?) - Google Sheets</title>~is', wp_remote_retrieve_body( $response ), $match )
+                    && '' !== trim( $match[1] ) ) {
+                    $title = html_entity_decode( $match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+                }
+            } catch ( \Throwable $error ) {
+                $title = $link;
             }
-            $title = html_entity_decode( $match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-            set_transient( $key, $title, 300 );
+            set_transient( $key, $title, $title === $link ? 60 : 300 );
         }
         return [ 'title' => $title, 'link' => $link, 'identity' => $url ];
     }

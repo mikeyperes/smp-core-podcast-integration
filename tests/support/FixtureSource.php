@@ -39,6 +39,11 @@ final class FixtureSource implements ImportSource {
     /** Tests inject this provider directly and never attach hooks. */
     public function register_hooks(): void {}
 
+    /** Return the fixture namespace without loading records. */
+    public function identity( Structure $structure ): string {
+        return $this->name;
+    }
+
     /** No external service or saved option is needed. */
     public function describe( Structure $structure ): array {
         return [ 'identity' => $this->name, 'title' => $this->name, 'link' => '' ];

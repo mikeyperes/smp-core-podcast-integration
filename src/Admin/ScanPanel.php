@@ -12,6 +12,10 @@ final class ScanPanel {
     private static function button( string $key, string $label ): string {
         return DynamicButton::render( [
             'label' => $label, 'working_label' => 'Working…', 'render_assets' => false,
+            // Summary: distinguish bulk helpers from the primary workflow action.
+            // Issue: every control previously had equal visual weight.
+            // Solution: use Core's secondary class for selection helpers and navigation.
+            'class' => in_array( $key, [ 'new', 'changed', 'clear', 'back' ], true ) ? 'hpc-button secondary' : 'hpc-button',
             'attrs' => [ 'data-smp-import' => $key ], 'disabled' => 'scan' === $key,
         ] );
     }

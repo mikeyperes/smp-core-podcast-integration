@@ -17,9 +17,9 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 ## Features
 
 ### Sync / Import
-- **Does** Compare the saved source with Episodes or Hosts / guests, then import only reviewed rows. The exact workbook and structure stay visible throughout.
+- **Does** Compare the saved source with Episodes or Hosts / guests, then import only reviewed rows. The exact workbook and structure stay visible throughout, with a link fallback when its title is unavailable.
 - **Use** Open Settings → Scale My Podcast → Settings → Sync / Import. Scan, pick new or changed rows, review their status and confirm. Resume an interrupted run or open the previous result for 24 hours.
-- **Safety** New records are drafts. Updates preserve status, plain-text ampersands and existing values under blank cells. Conflicting source IDs and site matches block the row. Missing required columns block import. Duplicate identities and ambiguous matches are reported. Failed images and unresolved people leave existing media or links intact and show a warning.
+- **Safety** New records are drafts. Updates preserve status, plain-text ampersands and existing values under blank cells. Distinct video IDs may share a title. Conflicting source IDs and site matches block the row. Rollbacks invalidate affected caches, and interrupted rows retain field warnings. Missing required columns block import. Duplicate identities and ambiguous matches are reported. Failed images and unresolved people leave existing media or links intact and show a warning.
 - **Extend** [Register a source or structure](docs/importer.md). One planner powers both preview and import.
 - **Code** [Engine](src/Importer/Engine.php), [screen](src/Admin/ScanPanel.php), [provider](src/EpisodeSources/GoogleSheet.php).
 

@@ -3,7 +3,10 @@
 
 namespace SMP\Podcast\Importer\Structures;
 
+use Hexa\PluginCore\Fields\Field;
 use SMP\Podcast\Content\ContentKind;
+use SMP\Podcast\Integrations\PowerPressSync;
+use RuntimeException;
 use SMP\Podcast\Importer\Fields;
 use SMP\Podcast\Content\EpisodeMetadata;
 use SMP\Podcast\Frontend\EpisodeData;
@@ -12,9 +15,9 @@ use SMP\Podcast\Settings\PodcastSettings;
 
 /** A stable video ID survives a title change. */
 final class Episodes extends Structure {
-    /** Declare the structure and its optional saved source binding. */
+    /** Declare the neutral episode schema. */
     public function definition(): array {
-        return [ 'id' => 'episodes', 'field' => 'field_68490cabe88f', 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => Fields::EPISODES ];
+        return [ 'id' => 'episodes', 'title' => 'Episode columns', 'columns' => Fields::EPISODES ];
     }
 
     /** Classify drafts so scoped queries find them on the next scan. */
@@ -51,7 +54,41 @@ final class Episodes extends Structure {
         if ( ! empty( $row['episode_season'] ) && ! preg_match( '/^[1-9]\d*$/D', $row['episode_season'] ) ) {
             return 'Check the season number.';
         }
-        return parent::validate( $row );
+        $links = array_filter( $row, static fn( $field ) => 'Audio File' === $field || str_starts_with( $field, 'urls_' ), ARRAY_FILTER_USE_KEY );
+        if ( preg_match( '/^[\w-]{11}$/D', $links['urls_youtube'] ?? '' ) ) {
+            unset( $links['urls_youtube'] );
+        }
+        return parent::validate( $row ) ?: $this->validateLinks( $links );
+    }
+
+    /** Resolve both relationship fields before making any changes. */
+    public function prepareField( string $target, string $value ): mixed {
+        return str_starts_with( $target, 'people:' ) ? People::resolve( $value ) : $value;
+    }
+
+    /** Persist only episode-specific destinations here. */
+    public function writeField( int $id, string $kind, string $key, mixed $value ): void {
+        switch ( $kind ) {
+            case 'season':
+                $term = EpisodeMetadata::ensure_season( (int) $value );
+                if ( is_wp_error( wp_set_object_terms( $id, [ $term ], $key ) ) ) {
+                    throw new RuntimeException( 'Could not assign the season.' );
+                }
+                break;
+            case 'audio':
+                if ( ! EpisodeData::valid_audio_url( $value ) ) {
+                    throw new RuntimeException( 'Check the audio file link.' );
+                }
+                update_post_meta( $id, 'audio', wp_slash( $value ) );
+                PowerPressSync::sync_audio( $id );
+                break;
+            case 'people':
+                $rows = 'profiles' === $key ? array_map( static fn( $person ) => [ 'profile' => $person ], $value ) : $value;
+                Field::update( $key, $rows, $id );
+                break;
+            default:
+                parent::writeField( $id, $kind, $key, $value );
+        }
     }
 
     /** Name this structure in the scan controls. */

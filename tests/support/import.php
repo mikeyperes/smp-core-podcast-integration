@@ -74,7 +74,53 @@ function get_post_status( int $id ): string {
 function clean_post_cache( int $id ): void {}
 
 /** Fixture metadata is read directly from the backing arrays. */
-function wp_cache_delete( int $id, string $group ): void {}
+function wp_cache_delete( int|string $id, string $group ): void {
+    $GLOBALS['cache_cleared'][] = $group . ':' . $id;
+}
+
+/** Observe the affected object taxonomies after rollback. */
+function clean_object_term_cache( int $id, string $type ): void {
+    $GLOBALS['cache_cleared'][] = 'relationships:' . $type . ':' . $id;
+}
+
+/** Observe terms that no longer exist in the database. */
+function clean_term_cache( array $ids, string $taxonomy ): void {
+    foreach ( $ids as $id ) {
+        $GLOBALS['cache_cleared'][] = $taxonomy . ':' . $id;
+    }
+}
+
+/** Record post query invalidation. */
+function wp_cache_set_posts_last_changed(): void {
+    $GLOBALS['cache_cleared'][] = 'post queries';
+}
+
+/** Record term query invalidation. */
+function wp_cache_set_terms_last_changed(): void {
+    $GLOBALS['cache_cleared'][] = 'term queries';
+}
+
+/** Remove just the temporary listener under test. */
+if ( ! function_exists( 'remove_action' ) ) {
+    function remove_action( string $hook, callable $callback, int $priority = 10 ): bool {
+        foreach ( $GLOBALS['test_actions_registered'][ $hook ] ?? [] as $i => $action ) {
+            if ( $action['callback'] === $callback && $action['priority'] === $priority ) {
+                unset( $GLOBALS['test_actions_registered'][ $hook ][ $i ] );
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/** Isolate the next engine test from the previous run. */
+function clear_import_fixtures(): void {
+    foreach ( array_keys( $GLOBALS['import_posts'] ?? [] ) as $id ) {
+        unset( $GLOBALS['test_posts'][ $id ], $GLOBALS['test_post_meta_rows'][ $id ], $GLOBALS['test_post_meta_values'][ $id ] );
+    }
+    $GLOBALS['import_posts'] = $GLOBALS['sheet_cache'] = [];
+    unset( $GLOBALS['interrupt_checkpoint'], $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'] );
+}
 
 /** Supply a registered profile type only for the isolated test process. */
 if ( ! class_exists( 'SMP\VerifiedProfiles\ProfileTypes\ProfileTypes' ) ) {

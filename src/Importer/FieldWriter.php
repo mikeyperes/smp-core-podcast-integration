@@ -2,10 +2,7 @@
 /** Persist structure-declared fields using WordPress and Core storage. */
 namespace SMP\Podcast\Importer;
 
-use Hexa\PluginCore\Fields\Field;
-use SMP\Podcast\Content\EpisodeMetadata;
-use SMP\Podcast\Frontend\EpisodeData;
-use SMP\Podcast\Integrations\PowerPressSync;
+use SMP\Podcast\Importer\Structures\Structure;
 use RuntimeException;
 
 /** Write one field at a time and verify the result through the structure reader. */
@@ -26,7 +23,7 @@ final class FieldWriter {
     }
 
     /** Defer post columns to the single insert or update that owns the post. */
-    public static function save( int $id, string $target, mixed $value ): void {
+    public static function save( Structure $structure, int $id, string $target, mixed $value ): void {
         [ $kind, $key ] = explode( ':', $target, 2 );
         switch ( $kind ) {
             case 'meta':
@@ -35,25 +32,12 @@ final class FieldWriter {
             case 'terms':
                 self::terms( $id, $key, $value );
                 break;
-            case 'season':
-                $term = EpisodeMetadata::ensure_season( (int) $value );
-                if ( is_wp_error( wp_set_object_terms( $id, [ $term ], $key ) ) ) {
-                    throw new RuntimeException( 'Could not assign the season.' );
-                }
-                break;
-            case 'audio':
-                if ( ! EpisodeData::valid_audio_url( $value ) ) {
-                    throw new RuntimeException( 'Check the audio file link.' );
-                }
-                update_post_meta( $id, 'audio', wp_slash( $value ) );
-                PowerPressSync::sync_audio( $id );
-                break;
-            case 'people':
-                $rows = 'profiles' === $key ? array_map( static fn( $person ) => [ 'profile' => $person ], $value ) : $value;
-                Field::update( $key, $rows, $id );
-                break;
             default:
-                throw new RuntimeException( 'Unknown field destination.' );
+                // Summary: dispatch nonstandard writes to the registered structure.
+                // Issue: domain-specific destinations previously required engine changes.
+                // Solution: delegate through the same extension point used by third-party structures.
+                // Test: import-extension.php defines a new destination entirely in a fixture.
+                $structure->writeField( $id, $kind, $key, $value );
         }
     }
 }

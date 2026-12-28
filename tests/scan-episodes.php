@@ -63,7 +63,9 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
         // The saved source is checked before contacting Google.
     }
     check( $before === $GLOBALS['sheet_fetches'], 'A different saved source prevents a sheet request' );
-    check( 2 === $scan( $header . "Twin,,abcdefghijk,,\ntwin,,zzzzzzzzzzz,,\n" )['totals']['problems'], 'Repeated titles cannot silently create two videos' );
+    check( 2 === $scan( $header . "Twin,,abcdefghijk,,\ntwin,,zzzzzzzzzzz,,\n" )['totals']['new'], 'Different video IDs allow two interviews with the same title' );
+    check( 2 === $scan( $header . "Twin,,,,\ntwin,,,,\n" )['totals']['problems'], 'Title-only duplicates are refused' );
+    check( 2 === $scan( $header . "Twin,,abcdefghijk,,\ntwin,,,,\n" )['totals']['problems'], 'Ambiguous mixed strong and weak identities are refused' );
     check( 1 === $scan( "title,Audio File\nOne,not-a-link\n" )['totals']['problems'], 'Invalid audio links are not imported' );
     check( 1 === $scan( "title,Audio File\nOne,extra,another\n" )['totals']['problems'], 'Wrong column count is reported' );
     check( [] === $structure->differences( [ 'Content' => 'Keep', 'Slug' => 'keep' ], [ 'Content' => ' ', 'Slug' => '' ] ), 'Empty source text and slugs keep site values' );
@@ -72,9 +74,9 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
     check( '' === $structure->validate( [ 'Content' => str_repeat( '文', 100000 ) ] ), 'Long episode descriptions stay intact' );
     check( '' !== $structure->validate( [ 'title' => str_repeat( 'a', 5000 ) ] ), 'Excessive identity text is rejected' );
     check( 'people:profiles' === $structure->target( 'guest' ) && 'people:hosts' === $structure->target( 'host' ), 'Host and guest relationships have distinct destinations' );
-    check( [ 8 ] === \SMP\Podcast\Importer\People::resolve( '  JO  Park ', [ 8 => [ 'name' => 'Jo Park' ] ] ), 'Unique profile references resolve to site IDs' );
-    import_rejects( static fn() => \SMP\Podcast\Importer\People::resolve( 'No Guest', [] ), 'Missing profile', 'Unknown people never create a profile' );
-    import_rejects( static fn() => \SMP\Podcast\Importer\People::resolve( 'A', [ [ 'name' => 'a' ], [ 'name' => 'A' ] ] ), 'Multiple profiles', 'Ambiguous people cannot overwrite links' );
+    check( [ 8 ] === \SMP\Podcast\Importer\Structures\People::resolve( '  JO  Park ', [ 8 => [ 'name' => 'Jo Park' ] ] ), 'Unique profile references resolve to site IDs' );
+    import_rejects( static fn() => \SMP\Podcast\Importer\Structures\People::resolve( 'No Guest', [] ), 'Missing profile', 'Unknown people never create a profile' );
+    import_rejects( static fn() => \SMP\Podcast\Importer\Structures\People::resolve( 'A', [ [ 'name' => 'a' ], [ 'name' => 'A' ] ] ), 'Multiple profiles', 'Ambiguous people cannot overwrite links' );
     $data = SheetRecords::map( $structure, [ 1 => [ 'ID', 'title', 'urls_youtube', 'Audio File' ], 2 => [ '12', 'Other', 'ZZZZZZZZZZZ', '' ] ] );
     $key = Planner::compare( $structure, $data, 'fixture', [], static fn() => [] )['rows'][0]['key'];
     $site[1]['_keys'] = [ $key ];

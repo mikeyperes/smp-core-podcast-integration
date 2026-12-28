@@ -10,17 +10,20 @@ use Throwable;
 final class Engine {
     private string $scope;
     private RunStore $store;
-    private array $description;
     private \Closure $write;
 
     /** Accept only registered collaborators, never browser-supplied records. */
     public function __construct( private Source $source, private Structure $structure, ?callable $write = null ) {
-        $details = $source->describe( $structure );
-        $this->scope = serialize( [ $source->id(), $details['identity'], $structure->definition()['id'] ] );
+        $this->scope = serialize( [ $source->id(), $source->identity( $structure ), $structure->definition()['id'] ] );
         $this->store = new RunStore( $this->scope );
-        $this->description = [ 'provider' => $source->label(), 'structure' => $structure->label(),
-            'title' => $details['title'], 'link' => $details['link'] ];
         $this->write = \Closure::fromCallable( $write ?? [ new Writer(), 'write' ] );
+    }
+
+    /** Resolve display metadata only for the initial screen or a new scan. */
+    private function description(): array {
+        $details = $this->source->describe( $this->structure );
+        return [ 'provider' => $this->source->label(), 'structure' => $this->structure->label(),
+            'title' => $details['title'], 'link' => $details['link'] ];
     }
 
     /** Keep the last finished report per operator and structure across provider changes. */
@@ -31,7 +34,7 @@ final class Engine {
     /** Restore the most recent run on a settings visit without reading the source. */
     public function overview(): array {
         $run = $this->store->read( 'run' );
-        return [ 'source' => $this->description, 'last' => $run && ! $run['done']
+        return [ 'source' => $this->description(), 'last' => $run && ! $run['done']
             ? Report::view( $run, true ) : $this->history()->read( 'last' ) ];
     }
 
@@ -41,8 +44,9 @@ final class Engine {
         $plan = Planner::compare( $this->structure, $data, $this->scope );
         $token = bin2hex( random_bytes( 16 ) );
         $this->store->clear( 'review' );
-        $this->store->save( 'scan', [ 'token' => $token, 'digest' => $data->fingerprint(), 'plan' => $plan ] );
-        return $plan + [ 'token' => $token, 'source' => $this->description ];
+        $description = $this->description();
+        $this->store->save( 'scan', [ 'source' => $description, 'token' => $token, 'digest' => $data->fingerprint(), 'plan' => $plan ] );
+        return $plan + [ 'token' => $token, 'source' => $description ];
     }
 
     /** Issue a one-use confirmation ticket for the exact set shown. */
@@ -60,7 +64,7 @@ final class Engine {
         }
         $ticket = bin2hex( random_bytes( 16 ) );
         $this->store->save( 'review', [ 'token' => $ticket, 'scan' => $token, 'selected' => $selected ] );
-        return [ 'token' => $ticket, 'source' => $this->description, 'rows' => array_values( $selected ) ];
+        return [ 'token' => $ticket, 'source' => $scan['source'], 'rows' => array_values( $selected ) ];
     }
 
     /** Re-read both sides under the site lock before accepting the reviewed selection. */
@@ -76,7 +80,7 @@ final class Engine {
             if ( $plan !== $scan['plan'] ) {
                 throw new AjaxFailure( 'Site records changed. Scan again.' );
             }
-            $run = Report::start( $plan, $review['selected'], $this->description, $ticket );
+            $run = Report::start( $plan, $review['selected'], $scan['source'], $ticket );
             $items = [];
             foreach ( $review['selected'] as $n => $row ) {
                 $items[ $n ] = [ $data->records[ $n ], $row ];
@@ -102,15 +106,19 @@ final class Engine {
                 throw new AjaxFailure( 'Import data expired. Scan again.' );
             }
             [ $record, $row ] = $item;
+            $attempt = $row + [ 'attempt' => $ticket . ':' . $n ];
             try {
                 // A crash after the write but before the checkpoint must never create a second post.
                 $now = Planner::compare( $this->structure, new Dataset( [ $n => $record ] ), $this->scope )['rows'][0];
-                if ( 'unchanged' === $now['status'] ) {
+                $saved = RowReceipt::recover( $attempt, $now );
+                if ( $saved ) {
+                    $outcome = $saved;
+                } elseif ( 'unchanged' === $now['status'] ) {
                     $outcome = [ 'status' => 'skipped', 'reason' => 'Already saved.' ];
                 } elseif ( $now !== $row ) {
                     $outcome = [ 'status' => 'failed', 'reason' => 'Record changed during import. Scan again.' ];
                 } else {
-                    $outcome = ( $this->write )( $this->structure, $record, $row );
+                    $outcome = ( $this->write )( $this->structure, $record, $attempt );
                 }
             } catch ( Throwable $error ) {
                 $outcome = [ 'status' => 'failed', 'reason' => $error->getMessage() ?: 'Could not save this record.' ];
@@ -119,6 +127,7 @@ final class Engine {
             ++$run['totals'][ $outcome['status'] ];
             $run['done'] = ++$run['processed'] === count( $run['pending'] );
             $this->store->save( 'run', $run, 86400 );
+            RowReceipt::clear( $attempt );
             if ( $run['done'] ) {
                 $this->history()->save( 'last', Report::view( $run ), 86400 );
                 $this->store->clear( 'items_' . $ticket );

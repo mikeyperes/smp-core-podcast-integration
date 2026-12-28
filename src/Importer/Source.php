@@ -10,6 +10,8 @@ interface Source {
     public function id(): string;
     /** Name the provider on the screen. */
     public function label(): string;
+    /** Return a stable data set ID without a network request. */
+    public function identity( Structure $structure ): string;
     /** Describe the saved data set with title, link and stable identity. */
     public function describe( Structure $structure ): array;
     /** Return the current records and any structural error. */

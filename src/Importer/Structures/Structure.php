@@ -22,6 +22,27 @@ abstract class Structure {
         };
     }
 
+    /** Resolve a custom input before opening the database transaction. */
+    public function prepareField( string $target, string $value ): mixed {
+        return $value;
+    }
+
+    /** Each structure owns storage beyond the four generic destinations. */
+    public function writeField( int $id, string $kind, string $key, mixed $value ): void {
+        throw new \LogicException( 'This structure has no writer for ' . $kind . '.' );
+    }
+
+    /** Validate only the links designated by the owning structure. */
+    protected function validateLinks( array $links ): string {
+        foreach ( $links as $field => $value ) {
+            if ( '' !== $value && ( ! filter_var( $value, FILTER_VALIDATE_URL )
+                || ! in_array( strtolower( parse_url( $value, PHP_URL_SCHEME ) ), [ 'http', 'https' ], true ) ) ) {
+                return 'Check the link in ' . $field . '.';
+            }
+        }
+        return '';
+    }
+
     /** Return the one configured destination for a new record. */
     public function postType(): string {
         $types = (array) $this->query()['post_type'];
@@ -125,16 +146,6 @@ abstract class Structure {
             if ( $field === $this->heading() && strlen( $value ) > 4096 ) {
                 return 'Title or name is too long.';
             }
-            if ( 'email' === $field && ! filter_var( $value, FILTER_VALIDATE_EMAIL ) ) {
-                return 'Check the email address.';
-            }
-            if ( 'urls_youtube' === $field && preg_match( '/^[\w-]{11}$/D', $value ) ) {
-                continue;
-            }
-            if ( preg_match( '/^(urls?_|Audio File$)/', $field ) && ( ! filter_var( $value, FILTER_VALIDATE_URL )
-                || ! in_array( strtolower( parse_url( $value, PHP_URL_SCHEME ) ), [ 'http', 'https' ], true ) ) ) {
-                return 'Check the link in ' . $field . '.';
-            }
             if ( preg_match( '/(^|_)date$/i', $field ) && ( \DateTimeImmutable::createFromFormat( '!Y-m-d', $value ) ?: null )?->format( 'Y-m-d' ) !== $value ) {
                 return 'Check the date in ' . $field . '.';
             }
@@ -148,7 +159,7 @@ abstract class Structure {
     /** Ignore line-ending differences and the order of assigned taxonomy terms. */
     protected function comparable( string $column, string $value ): string {
         $value = trim( str_replace( [ "\r\n", "\r" ], "\n", $value ) );
-        if ( in_array( $column, [ 'Categories', 'Tags' ], true ) ) {
+        if ( str_starts_with( $this->target( $column ), 'terms:' ) ) {
             $names = array_map( 'trim', preg_split( '/[,|]/', $value ) );
             sort( $names, SORT_STRING );
             return implode( ', ', $names );

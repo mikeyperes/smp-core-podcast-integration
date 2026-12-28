@@ -11,7 +11,16 @@ use SMP\Podcast\Frontend\EpisodeData;
 final class Hosts extends Structure {
     /** Keep the required name field separate from the professional title. */
     public function definition(): array {
-        return [ 'id' => 'guests', 'field' => 'field_68490cabe879f', 'option' => 'profiles_google_sheet_profiles', 'title' => 'Host columns', 'columns' => Fields::GUESTS ];
+        return [ 'id' => 'guests', 'title' => 'Host columns', 'columns' => Fields::GUESTS ];
+    }
+
+    /** Apply contact rules only to profile records. */
+    public function validate( array $row ): string {
+        if ( '' !== ( $row['email'] ?? '' ) && ! filter_var( $row['email'], FILTER_VALIDATE_EMAIL ) ) {
+            return 'Check the email address.';
+        }
+        $links = array_filter( $row, static fn( $field ) => str_starts_with( $field, 'url_' ), ARRAY_FILTER_USE_KEY );
+        return parent::validate( $row ) ?: $this->validateLinks( $links );
     }
 
     /** Prefer stable profile identifiers when available. */

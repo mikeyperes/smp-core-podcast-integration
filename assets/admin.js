@@ -293,16 +293,19 @@
         totals.textContent = data.totals ? totalsLine(data.totals) : data.rows.length + ' selected';
         attribution(panel.querySelector('[data-smp-attribution]'), data.source, finished ? 'Imported from ' : '');
         for (const row of data.rows) {
+            const item = scanRow(panel, row, data.problem);
             if (pick && ['new', 'changed'].includes(row.status)) {
-                const label = scanText('label', '', 'smp-pick');
                 const checkbox = document.createElement('input');
                 checkbox.type = 'checkbox';
                 checkbox.dataset.smpPick = row.row;
                 checkbox.setAttribute('aria-label', 'Select row ' + row.row + ' ' + row.label);
-                label.append(checkbox, ' Select row ' + row.row);
-                rows.append(label);
+                // Summary: keep selection inside the record heading.
+                // Issue: a second text line repeated the row label and split the control from the row.
+                // Solution: retain the full accessible name and stop a checkbox click toggling details.
+                checkbox.addEventListener('click', event => event.stopPropagation());
+                item.querySelector('.smp-scan-line').prepend(checkbox);
             }
-            rows.append(scanRow(panel, row, data.problem));
+            rows.append(item);
         }
         if (finished) {
             history(panel, null);

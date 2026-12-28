@@ -1,9 +1,8 @@
 <?php
 /** Resolve named people against the profile provider, never foreign numeric IDs. */
-namespace SMP\Podcast\Importer;
+namespace SMP\Podcast\Importer\Structures;
 
-use SMP\Podcast\Importer\Structures\Hosts;
-use RuntimeException;
+use SMP\Podcast\Importer\FieldWarning;
 
 /** Require one match per person before replacing any relationship. */
 final class People {
@@ -21,7 +20,7 @@ final class People {
             $key = $hosts->keys( [ 'name' => $name ] )[0] ?? '';
             $matches = $index[ $key ] ?? [];
             if ( 1 !== count( $matches ) ) {
-                throw new RuntimeException( ( $matches ? 'Multiple profiles for ' : 'Missing profile for ' ) . trim( $name ) . '. Existing links kept.' );
+                throw new FieldWarning( ( $matches ? 'Multiple profiles for ' : 'Missing profile for ' ) . trim( $name ) . '. Existing links kept.' );
             }
             $ids[] = $matches[0];
         }

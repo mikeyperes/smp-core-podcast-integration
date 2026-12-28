@@ -23,7 +23,7 @@ final class Writer {
         $fields = $id ? array_intersect_key( $fields, array_flip( array_column( $plan['changes'], 'field' ) ) )
             : array_filter( $fields, static fn( $v ) => '' !== trim( $v ) );
         $post = $other = $warnings = [];
-        $image = '';
+        $image = $imageField = '';
         foreach ( $fields as $field => $value ) {
             $target = $structure->target( $field );
             [ $kind, $name ] = explode( ':', $target, 2 );
@@ -37,20 +37,23 @@ final class Writer {
                 }
             } elseif ( 'image' === $kind ) {
                 $image = $value;
+                $imageField = $field;
                 unset( $fields[ $field ] );
-            } elseif ( 'people' === $kind ) {
+            } else {
                 try {
-                    $other[ $target ] = People::resolve( $value );
-                } catch ( Throwable $error ) {
-                    $warnings[] = $error->getMessage();
+                    $other[ $target ] = $structure->prepareField( $target, $value );
+                } catch ( FieldWarning $error ) {
+                    $warnings[ $field ] = $error->getMessage();
                     unset( $fields[ $field ] );
                 }
-            } else {
-                $other[ $target ] = $value;
             }
         }
         $changed = ! $id || $post || $other;
-        $saved = $this->persist( $structure, $plan, $type, $post, $other, $fields );
+        $pending = $warnings;
+        if ( $imageField ) {
+            $pending[ $imageField ] = 'Image processing interrupted. Scan again to retry it.';
+        }
+        $saved = $this->persist( $structure, $plan, $type, $post, $other, $fields, $pending );
         if ( $image ) {
             try {
                 $thumbnail = Media::resolve( $image );
@@ -59,19 +62,23 @@ final class Writer {
                 }
                 $changed = true;
             } catch ( Throwable $error ) {
-                $warnings[] = 'Image skipped. ' . $error->getMessage();
+                $warnings[ $imageField ] = 'Image skipped. ' . $error->getMessage();
             }
+        }
+        if ( $imageField && $warnings ) {
+            RowReceipt::save( $plan, $saved, $warnings );
         }
         return [ 'id' => $saved, 'status' => $id ? ( $changed ? 'updated' : 'skipped' ) : 'created', 'reason' => implode( ' ', $warnings ) ];
     }
 
     /** Commit the post only after a readback through the same mapped fields. */
-    private function persist( Structure $structure, array $plan, string $type, array $post, array $other, array $fields ): int {
+    private function persist( Structure $structure, array $plan, string $type, array $post, array $other, array $fields, array $pending ): int {
         global $wpdb;
         $id = $plan['id'];
         if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
             throw new RuntimeException( 'Could not start a safe write.' );
         }
+        $cache = new RowCache( $id, $type );
         try {
             if ( ! $id ) {
                 $post += [ 'post_type' => $type, 'post_status' => $plan['publication'],
@@ -91,11 +98,14 @@ final class Writer {
                 throw new RuntimeException( 'Could not store the source identity.' );
             }
             foreach ( $other as $target => $value ) {
-                FieldWriter::save( $id, $target, $value );
+                FieldWriter::save( $structure, $id, $target, $value );
             }
             $remaining = $structure->differences( $structure->values( $id, array_keys( $fields ) ), $fields );
             if ( $remaining || get_post_status( $id ) !== $plan['publication'] ) {
                 throw new RuntimeException( 'Could not verify ' . ( $remaining[0]['field'] ?? 'status' ) . '. Changes rolled back.' );
+            }
+            if ( $pending ) {
+                RowReceipt::save( $plan, $id, $pending );
             }
             if ( false === $wpdb->query( 'COMMIT' ) ) {
                 throw new RuntimeException( 'Could not confirm the write. Scan again.' );
@@ -103,11 +113,12 @@ final class Writer {
             return $id;
         } catch ( Throwable $error ) {
             $wpdb->query( 'ROLLBACK' );
-            if ( $id ) {
-                clean_post_cache( $id );
-                wp_cache_delete( $id, 'post_meta' );
-            }
+            $cache->stop();
+            $cache->rollback( $id, $type );
+            RowReceipt::clear( $plan );
             throw $error;
+        } finally {
+            $cache->stop();
         }
     }
 }
