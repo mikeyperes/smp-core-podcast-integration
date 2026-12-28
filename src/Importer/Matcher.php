@@ -26,14 +26,16 @@ final class Matcher {
             }
             $ids = [];
             foreach ( $all as $position => $key ) {
-                $ids = $index[ $key ] ?? [];
+                $candidates = $index[ $key ] ?? [];
                 // A weak title cannot join two different videos.
                 if ( $position > 1 ) {
-                    $ids = array_values( array_filter( $ids, static fn( $id ) => $primary[ $id ] === $key ) );
+                    $candidates = array_values( array_filter( $candidates, static fn( $id ) => $primary[ $id ] === $key ) );
                 }
-                if ( $ids ) {
-                    break;
-                }
+                // Summary: keep stronger identities first but refuse conflicting matches.
+                // Issue: an external ID and a reassigned video could name two different posts.
+                // Solution: collect every eligible candidate before deciding whether the match is unique.
+                // Test: scan-episodes.php covers an external key conflicting with another video.
+                $ids = array_values( array_unique( array_merge( $ids, $candidates ) ) );
             }
             $id = 1 === count( $ids ) ? $ids[0] : 0;
             if ( $id ) {

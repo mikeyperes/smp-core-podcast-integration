@@ -29,7 +29,11 @@ final class Writer {
             [ $kind, $name ] = explode( ':', $target, 2 );
             if ( 'post' === $kind ) {
                 if ( 'post_status' !== $name ) {
-                    $post[ $name ] = in_array( $name, [ 'post_content', 'post_excerpt' ], true ) ? wp_kses_post( $value ) : $value;
+                    // Summary: preserve literal punctuation when saving plain text.
+                    // Issue: KSES encoded a bare ampersand and a correct draft failed its content readback.
+                    // Solution: filter HTML when markup is present, leaving plain text byte-for-byte intact.
+                    // Test: import-engine.php verifies a literal ampersand through a second scan.
+                    $post[ $name ] = str_contains( $value, '<' ) ? wp_kses_post( $value ) : $value;
                 }
             } elseif ( 'image' === $kind ) {
                 $image = $value;

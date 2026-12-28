@@ -157,6 +157,8 @@ class WP_Post {
     public string $post_type;
     public string $post_status;
     public string $post_title;
+    public string $post_content;
+    public string $post_excerpt;
 
     /** @param array<string,mixed> $data */
     public function __construct( array $data = [] ) {
@@ -165,6 +167,8 @@ class WP_Post {
         $this->post_type = (string) ( $data['post_type'] ?? 'post' );
         $this->post_status = (string) ( $data['post_status'] ?? 'draft' );
         $this->post_title = (string) ( $data['post_title'] ?? '' );
+        $this->post_content = (string) ( $data['post_content'] ?? '' );
+        $this->post_excerpt = (string) ( $data['post_excerpt'] ?? '' );
     }
 }
 
@@ -191,7 +195,9 @@ function esc_html( mixed $value ): string { return htmlspecialchars( (string) $v
 function esc_attr( mixed $value ): string { return esc_html( $value ); }
 function esc_url( mixed $value ): string { return filter_var( (string) $value, FILTER_SANITIZE_URL ) ?: ''; }
 function esc_url_raw( mixed $value ): string { return esc_url( $value ); }
-function wp_kses_post( mixed $value ): string { return (string) $value; }
+function wp_kses_post( mixed $value ): string {
+    return ! empty( $GLOBALS['import_encode_entities'] ) ? str_replace( ' & ', ' &amp; ', (string) $value ) : (string) $value;
+}
 function wp_strip_all_tags( mixed $value ): string { return strip_tags( (string) $value ); }
 function wp_http_validate_url( mixed $value ): string|false { return filter_var( (string) $value, FILTER_VALIDATE_URL ) ? (string) $value : false; }
 function wp_parse_url( string $value ): array|false { return parse_url( $value ); }

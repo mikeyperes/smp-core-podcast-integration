@@ -119,9 +119,6 @@ abstract class Structure {
     /** Validate nonempty mapped input without discarding Unicode or long descriptions. */
     public function validate( array $row ): string {
         foreach ( $row as $field => $value ) {
-            if ( ! isset( $this->definition()['columns'][ $field ] ) && ! preg_match( '/(^|_)date$/i', $field ) ) {
-                return 'Unexpected field ' . $field . '.';
-            }
             if ( '' === $value || 'Image Featured' === $field ) {
                 continue;
             }
@@ -140,6 +137,9 @@ abstract class Structure {
             }
             if ( preg_match( '/(^|_)date$/i', $field ) && ( \DateTimeImmutable::createFromFormat( '!Y-m-d', $value ) ?: null )?->format( 'Y-m-d' ) !== $value ) {
                 return 'Check the date in ' . $field . '.';
+            }
+            if ( ! isset( $this->definition()['columns'][ $field ] ) ) {
+                return 'Unexpected field ' . $field . '.';
             }
         }
         return '';

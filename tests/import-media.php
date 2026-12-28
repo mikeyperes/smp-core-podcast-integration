@@ -19,5 +19,9 @@ use SMP\Podcast\Importer\Media;
     update_post_meta( 8091, '_thumbnail_id', 8092 );
     update_post_meta( 8092, '_source_url', $url );
     check( $url === Media::original( 8091 ), 'Existing local image compares by the original URL' );
+    $before = $GLOBALS['sheet_fetches'];
+    $type = new \SMP\Podcast\Importer\Structures\Episodes();
+    check( [] === $type->differences( $type->values( 8091, [ 'Image Featured' ] ), [ 'Image Featured' => $url ] )
+        && $before === $GLOBALS['sheet_fetches'], 'Re-scanning a fetched image does not request or attach it again' );
     unset( $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'] );
 } )();

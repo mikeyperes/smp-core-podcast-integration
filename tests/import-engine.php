@@ -80,6 +80,28 @@ use SMP\Podcast\Tests\FixtureSource;
     $ticket = $engine->review( $scan['token'], [ 1 ] )['token'];
     $engine->confirm( $ticket );
     check( 1 === $engine->step( $ticket )['totals']['updated'] && 'Revised' === get_post_meta( 91003, 'summary', true ), 'Changed metadata is updated independently of post fields' );
+    $GLOBALS['import_encode_entities'] = true;
+    $source->rows['episode']['Content'] = "Gold & Silver.\n\nPlain text.";
+    $scan = $engine->scan();
+    $ticket = $engine->review( $scan['token'], [ 1 ] )['token'];
+    $engine->confirm( $ticket );
+    check( 1 === $engine->step( $ticket )['totals']['updated'] && 1 === $engine->scan()['totals']['unchanged'], 'Literal ampersands survive content writes and readback' );
+    unset( $GLOBALS['import_encode_entities'] );
+    $source->rows['episode']['Content'] = 'Newer';
+    $scan = $engine->scan();
+    $ticket = $engine->review( $scan['token'], [ 1 ] )['token'];
+    get_post( 91003 )->post_content = 'Concurrent edit';
+    import_rejects( static fn() => $engine->confirm( $ticket ), 'Site records changed', 'Concurrent edits invalidate the original review' );
+    $scan = $engine->scan();
+    $ticket = $engine->review( $scan['token'], [ 1 ] )['token'];
+    $engine->confirm( $ticket );
+    get_post( 91003 )->post_content = 'After confirmation';
+    check( 1 === $engine->step( $ticket )['totals']['failed'] && 'After confirmation' === get_post( 91003 )->post_content, 'A later edit between batches is preserved' );
+    $source->rows = [];
+    $empty = $engine->scan();
+    check( [] === $empty['rows'] && 4 === count( $GLOBALS['import_posts'] ), 'Empty source leaves existing records intact' );
+    $GLOBALS['sheet_cache'] = [];
+    import_rejects( static fn() => $engine->step( $ticket ), 'expired', 'Aged-out checkpoints cannot authorize writes' );
     foreach ( array_keys( $GLOBALS['import_posts'] ) as $id ) {
         unset( $GLOBALS['test_posts'][ $id ], $GLOBALS['test_post_meta_rows'][ $id ], $GLOBALS['test_post_meta_values'][ $id ] );
     }
