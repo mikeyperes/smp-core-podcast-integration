@@ -24,7 +24,7 @@ final class ScanPanel {
     public static function render( Source $source ): string {
         $badges = '';
         foreach ( [ 'new' => 'success', 'changed' => 'warning', 'unchanged' => 'neutral', 'problems' => 'danger',
-            'created' => 'success', 'updated' => 'success', 'skipped' => 'neutral', 'failed' => 'danger', 'pending' => 'warning' ] as $state => $tone ) {
+            'created' => 'success', 'updated' => 'success', 'skipped' => 'neutral', 'failed' => 'danger', 'pending' => 'warning', 'working' => 'info' ] as $state => $tone ) {
             $badges .= '<template data-smp-badge="' . $state . '">' . CoreUi::pill( 'problems' === $state ? 'Problem' : ucfirst( $state ), $tone ) . '</template>';
         }
         $id = Registry::selected() === $source->id() ? 'smp-sync-import' : 'smp-sync-import-' . $source->id();

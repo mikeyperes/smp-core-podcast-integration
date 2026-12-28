@@ -168,20 +168,81 @@
         return field;
     }
 
-    // Only changed records expand. Every row keeps its original sheet number.
+    // Treat all source content as text and allow navigation only to web addresses.
+    function resultLink(panel, url, label = url) {
+        if (!/^https?:\/\/[^\s]+$/i.test(url || '')) return scanText('span', url || '');
+        const link = component(panel, 'external');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = label;
+        return link;
+    }
+
+    // Keep complete addresses visible, including previews of unpublished records.
+    function objectLine(panel, object, title) {
+        const line = scanText('div', '', 'smp-result-object');
+        line.append(scanText('strong', title + ' #' + object.id));
+        if (object.edit) line.append(resultLink(panel, object.edit, 'Edit'));
+        if (object.url) line.append(scanText('span', object.preview ? 'Preview' : 'Public'), resultLink(panel, object.url));
+        return line;
+    }
+
+    // Render the same server readbacks for a new result and the saved report.
+    function rowDetails(panel, row) {
+        const body = scanText('div', '', 'smp-result');
+        if (row.reason) body.append(scanText('div', row.reason, row.warning || row.status === 'failed' ? 'smp-scan-issue' : ''));
+        if (row.record) body.append(objectLine(panel, row.record, 'Record'));
+        for (const [field, value] of Object.entries(row.fields || {})) {
+            const line = scanText('div', '', 'smp-result-field');
+            line.append(scanText('strong', field), resultLink(panel, value));
+            body.append(line);
+        }
+        for (const asset of row.assets || []) {
+            const line = scanText('div', '', 'smp-result-asset');
+            line.append(scanText('strong', asset.field + ' · ' + asset.status + (asset.id ? ' #' + asset.id : '')));
+            if (asset.reason) line.append(scanText('span', asset.reason, 'smp-scan-issue'));
+            if (/^https?:\/\//i.test(asset.thumbnail || '')) {
+                const image = document.createElement('img');
+                image.alt = asset.field;
+                image.loading = 'lazy';
+                image.src = asset.thumbnail;
+                line.append(image);
+            }
+            if (asset.edit) line.append(resultLink(panel, asset.edit, 'Media library'));
+            if (asset.url) line.append(resultLink(panel, asset.url));
+            if (asset.source) line.append(scanText('span', 'Source'), resultLink(panel, asset.source));
+            body.append(line);
+        }
+        for (const person of row.people || []) body.append(objectLine(panel, person, person.field + ' · ' + person.name));
+        for (const term of row.terms || []) {
+            body.append(scanText('div', term.taxonomy + ' · ' + term.name + ' #' + term.id + (term.created ? ' · created and assigned' : ' · assigned')));
+        }
+        if (!body.childElementCount) body.append(scanText('span', 'No fields written.'));
+        return body;
+    }
+
+    // Keep the original sheet position on every row, including skipped and failed records.
     function scanRow(panel, row, problem) {
-        const changed = row.changes.length > 0;
+        const finished = ['created', 'updated', 'skipped', 'failed'].includes(row.status);
+        const changed = finished || row.changes.length > 0;
         const item = scanText(changed ? 'details' : 'div', '', 'smp-scan-item');
+        item.dataset.smpRow = row.row;
+        item.dataset.smpState = row.status;
+        if (finished) item.open = row.status === 'failed' || !!row.warning || (!!row.reason && ['created', 'updated'].includes(row.status));
         const heading = scanText(changed ? 'summary' : 'div', '', 'smp-scan-line');
         heading.append(panel.querySelector('[data-smp-badge="' + row.status + '"]').content.cloneNode(true));
         heading.append(scanText('span', 'Row ' + row.row + (row.label ? ' · ' + row.label : '')));
-        if (row.reason && row.reason !== problem) heading.append(scanText('span', row.reason, 'smp-scan-issue'));
-        if (changed) heading.append(scanText('span', row.changes.length + (row.changes.length === 1 ? ' field' : ' fields')));
+        if (!finished && row.reason && row.reason !== problem) heading.append(scanText('span', row.reason, 'smp-scan-issue'));
+        if (finished) heading.append(scanText('span', row.record ? 'Record #' + row.record.id : 'Details'));
+        if (row.warning) heading.append(scanText('span', 'Warning', 'smp-scan-issue'));
+        if (row.changes.length) heading.append(scanText('span', row.changes.length + (row.changes.length === 1 ? ' field' : ' fields')));
         if (row.publication && !['problems', 'failed'].includes(row.status)) heading.append(scanText('span', row.publication));
         for (const link of row.links || []) {
             heading.append(scanText('span', link.label, 'smp-link-note' + (link.warning ? ' smp-scan-issue' : '')));
         }
         item.append(heading);
+        if (finished) item.append(rowDetails(panel, row));
         for (const change of row.changes) item.append(scanDifference(change));
         return item;
     }
@@ -197,10 +258,7 @@
     // Display trusted workbook URLs as Core external links, with plain text for other providers.
     function sheetTitle(panel, source) {
         if (!/^https?:\/\//i.test(source.link)) return scanText('span', source.title);
-        const link = component(panel, 'external');
-        link.href = source.link;
-        link.textContent = source.title;
-        return link;
+        return resultLink(panel, source.link, source.title);
     }
 
     // Keep source errors distinct from individual problem rows.
@@ -313,6 +371,8 @@
         const ready = !source.disabled && panel.dataset.savedSource === source.dataset.smpSource
             && Array.from(inputs).every(input => input.value.trim() === input.defaultValue.trim());
         const state = {provider: source.dataset.smpSource, picked: new Set()};
+        clearTimeout(scans.get(panel)?.timer);
+        scans.get(panel)?.scroll?.abort();
         scans.set(panel, state);
         importActions(panel, 'scan');
         const button = panel.querySelector('[data-smp-import="scan"]');
@@ -333,9 +393,7 @@
             attribution(panel, state.sources);
             history(panel, overview.last);
             if (overview.last?.sections && !overview.last.done) {
-                state.run = overview.last;
-                importActions(panel, 'resume');
-                importStatus(panel, 'Interrupted · ' + state.run.processed + ' of ' + state.run.total);
+                observeRun(panel, state, overview.last);
             }
         } catch (error) {
             if (scans.get(panel) === state) importStatus(panel, error.message, true);
@@ -392,7 +450,8 @@
         if (phase === 'scan') {
             importActions(panel, 'scan', 'pick');
             updatePicked(panel, state);
-        } else importActions(panel, phase === 'review' ? 'review' : 'scan');
+        } else if (phase === 'running') importActions(panel);
+        else importActions(panel, phase === 'review' ? 'review' : 'scan');
     }
 
     // Advance the server's single ordered scan, naming the actual section before each read.
@@ -407,6 +466,97 @@
             result.index = index + 1;
         } while (!result.done && scans.get(panel) === state);
         return result;
+    }
+
+    // Show the reviewed selection immediately while the server revalidates the ticket.
+    function pendingReview(panel, review) {
+        const sections = {};
+        for (const [id, section] of Object.entries(review.sections)) {
+            const rows = section.rows.map(row => ({...row, status: 'pending', changes: [], links: []}));
+            sections[id] = {...section, rows, totals: {pending: rows.length}};
+        }
+        renderImport(panel, null, {sections}, 'running');
+    }
+
+    // Follow the active row until the operator takes control of scrolling.
+    function followRun(state) {
+        state.scroll?.abort();
+        state.scroll = new AbortController();
+        const stop = () => state.scroll.abort();
+        const options = {passive: true, signal: state.scroll.signal};
+        for (const event of ['wheel', 'touchmove']) window.addEventListener(event, stop, options);
+        window.addEventListener('pointerdown', event => {
+            if (event.clientX >= document.documentElement.clientWidth) stop();
+        }, options);
+        window.addEventListener('keydown', event => {
+            if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) stop();
+        }, options);
+    }
+
+    // Replace only a row with a new state so expanded results stay open as the run advances.
+    function paintRow(panel, fold, row, working, follow) {
+        const previous = fold.querySelector('[data-smp-row="' + Number(row.row) + '"]');
+        const status = working ? 'working' : row.status;
+        if (!previous || previous.dataset.smpState === status) return;
+        const item = scanRow(panel, {...row, status});
+        previous.replaceWith(item);
+        if (working && follow) item.scrollIntoView({block: 'nearest', behavior: 'instant'});
+    }
+
+    // Use the checkpoint to reconcile both single-step replies and a complete reloaded overview.
+    function showRun(panel, state, run, active) {
+        const runner = runners.get(panel);
+        const rows = panel.querySelector('[data-smp-rows]');
+        if (state.renderedRun !== run.token) {
+            renderImport(panel, state, run, 'running');
+            state.renderedRun = run.token;
+        }
+        state.run = run;
+        attribution(panel, run.sections);
+        for (const fold of rows.querySelectorAll('[data-smp-section-id]')) {
+            const id = fold.dataset.smpSectionId;
+            const section = run.sections[id];
+            const target = fold.querySelector('[data-smp-counts]');
+            target.replaceChildren();
+            counts(panel, target, section);
+            const next = run.next?.section === id ? run.next.row : null;
+            const changed = run.finished?.section === id ? [run.finished.row] : [];
+            const updates = section.rows || changed.concat(next ? [next] : []);
+            for (const row of updates) {
+                paintRow(panel, fold, row, active && row.row === next?.row, state.scroll && !state.scroll.signal.aborted);
+            }
+        }
+        importActions(panel);
+        importStatus(panel);
+        if (active && run.current) {
+            const part = run.sections[run.current];
+            runner.progress(part.processed, part.total, part.source.structure + ' ' + (part.processed + 1) + ' of ' + part.total);
+        } else {
+            runner.hideProgress();
+            importActions(panel, run.done ? 'scan' : 'resume');
+            importStatus(panel, (run.done ? 'Completed' : 'Paused') + ' · ' + run.processed + ' of ' + run.total);
+        }
+    }
+
+    // A second tab observes the same private run without issuing a write or taking its lock.
+    function observeRun(panel, state, run) {
+        clearTimeout(state.timer);
+        showRun(panel, state, run, !!run.working && !run.done);
+        if (run.done) return;
+        const current = () => scans.get(panel) === state && panel.isConnected && !state.busy && state.run === run;
+        state.timer = setTimeout(async () => {
+            if (!current()) return;
+            try {
+                const overview = await runners.get(panel).post(importAction, {phase: 'overview', provider: state.provider});
+                if (!current()) return;
+                if (overview.last?.token !== run.token) return resetScan(panel);
+                observeRun(panel, state, overview.last);
+            } catch (error) {
+                if (!current()) return;
+                showRun(panel, state, run, false);
+                importStatus(panel, error.message, true);
+            }
+        }, run.working ? 1000 : 2200);
     }
 
     // Show per-section progress while Core owns cancellation and checkpoint requests.
@@ -430,20 +580,34 @@
         state.busy = true;
         importActions(panel);
         importStatus(panel);
-        panel.querySelector('[data-smp-rows]').hidden = true;
+        clearTimeout(state.timer);
+        const rows = panel.querySelector('[data-smp-rows]');
+        if (action === 'confirm' || action === 'resume') followRun(state);
+        else {
+            state.renderedRun = null;
+            rows.hidden = true;
+        }
         try {
             if (action === 'scan') {
                 state.picked.clear();
                 state.run = null;
                 if (state.sources) attribution(panel, state.sources);
                 state.scan = await readSections(panel, state, runner, payload);
-                if (current()) renderImport(panel, state, state.scan, 'scan');
+                if (current()) {
+                    // Summary: initialize all eligible rows exactly once per completed scan.
+                    // Issue: an empty selection hid the full count and made every import opt-in.
+                    // Solution: use server eligibility and preserve manual edits when returning from review.
+                    // Test: import-live.php covers all four scan states.
+                    state.picked = new Set(state.scan.selected);
+                    renderImport(panel, state, state.scan, 'scan');
+                }
             } else if (action === 'review') {
                 runner.progress(0, 0, 'Preparing review…');
                 state.review = await runner.post(importAction, {...payload, phase: 'review', ticket: state.scan.token, rows: [...state.picked].join(',')});
                 if (current()) renderImport(panel, state, state.review, 'review');
             } else {
                 if (action === 'confirm') {
+                    pendingReview(panel, state.review);
                     runner.progress(0, 0, 'Checking for changes…');
                     state.run = await runner.post(importAction, {...payload, phase: 'confirm', ticket: state.review.token});
                 }
@@ -451,28 +615,26 @@
                 runner.begin();
                 const progressStep = result => {
                     if (!current()) return runner.cancel();
-                    state.run = result;
-                    if (!result.current) return;
-                    const part = result.sections[result.current];
-                    runner.progress(part.processed, part.total, part.source.structure + ' ' + (part.processed + 1) + ' of ' + part.total);
+                    showRun(panel, state, result, !result.done && !runner.cancelled());
                 };
                 progressStep(state.run);
                 const result = await runner.loop(importAction, {...payload, phase: 'step', ticket: state.run.token},
                     {maxSteps: state.run.total + 1, onStep: progressStep});
                 if (!current()) return;
-                if (result.done) renderImport(panel, state, result, 'finished');
-                else {
-                    importStatus(panel, 'Paused · ' + state.run.processed + ' of ' + state.run.total);
-                    importActions(panel, 'resume');
-                }
+                if (!result.done) observeRun(panel, state, {...state.run, working: false});
             }
         } catch (error) {
             if (current()) {
-                importActions(panel, state.run && !state.run.done ? 'resume' : 'scan');
+                if (state.run && !state.run.done) observeRun(panel, state, {...state.run, working: false});
+                else {
+                    if (action === 'confirm') renderImport(panel, state, state.review, 'review');
+                    importActions(panel, 'scan');
+                }
                 importStatus(panel, error.message, true);
             }
         } finally {
             runner.end();
+            state.scroll?.abort();
             state.busy = false;
             if (current()) runner.hideProgress();
         }

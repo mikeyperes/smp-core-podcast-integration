@@ -37,7 +37,7 @@ function get_post_type_object( string $type ): object {
 
 /** Return an existing fixture thumbnail without a network call. */
 function attachment_url_to_postid( string $url ): int {
-    return 0;
+    return (int) array_search( $url, $GLOBALS['import_media'] ?? [], true );
 }
 
 /** Read the assigned media identifier. */
@@ -135,4 +135,71 @@ function clear_import_fixtures(): void {
 /** Supply a registered profile type only for the isolated test process. */
 if ( ! class_exists( 'SMP\VerifiedProfiles\ProfileTypes\ProfileTypes' ) ) {
     require_once __DIR__ . '/ProfileTypes.php';
+}
+
+/** Derive a stable edit URL for posts and media. */
+function get_edit_post_link( int $id, string $context = 'display' ): string {
+    return admin_url( 'post.php?post=' . $id . '&action=edit' );
+}
+
+/** Distinguish fixture previews from public permalinks. */
+function get_preview_post_link( int $id ): string {
+    return get_permalink( $id ) . '?preview=true';
+}
+
+/** Accept only attachments registered for the current test. */
+function wp_attachment_is_image( int $id ): bool {
+    return isset( $GLOBALS['import_media'][ $id ] );
+}
+
+/** Represent a readable local attachment without network or disk writes. */
+function get_attached_file( int $id ): string {
+    return wp_attachment_is_image( $id ) ? __FILE__ : '';
+}
+
+/** Return a size-specific address distinct from the original file. */
+function wp_get_attachment_image_url( int $id, string $size, bool $icon = false ): string {
+    return home_url( $size . '-' . $id . '.png' );
+}
+
+/** Save a fixture thumbnail so readback uses the real metadata adapter. */
+function set_post_thumbnail( int $id, int $media ): bool {
+    update_post_meta( $id, '_thumbnail_id', $media );
+    return true;
+}
+
+/** Resolve existing terms by taxonomy and name. */
+function term_exists( string $name, string $taxonomy ): ?array {
+    $id = array_search( $name, $GLOBALS['import_terms'][ $taxonomy ] ?? [], true );
+    return $id ? [ 'term_id' => $id ] : null;
+}
+
+/** Notify the transaction tracker of a newly created fixture term. */
+function wp_insert_term( string $name, string $taxonomy ): array {
+    $id = 1 + count( $GLOBALS['import_terms'][ $taxonomy ] ?? [] );
+    $GLOBALS['import_terms'][ $taxonomy ][ $id ] = $name;
+    do_action( 'create_term', $id, $id, $taxonomy );
+    return [ 'term_id' => $id ];
+}
+
+/** Keep object assignments separate from the set of available terms. */
+function wp_set_object_terms( int $id, array $terms, string $taxonomy ): array {
+    $GLOBALS['import_assignments'][ $id ][ $taxonomy ] = $terms;
+    do_action( 'set_object_terms', $id, $terms, $terms, $taxonomy );
+    return $terms;
+}
+
+/** Support both comparison by name and detailed assignment readback. */
+function wp_get_object_terms( int $id, string $taxonomy, array $args = [] ): array {
+    $terms = [];
+    foreach ( $GLOBALS['import_assignments'][ $id ][ $taxonomy ] ?? [] as $term ) {
+        $name = $GLOBALS['import_terms'][ $taxonomy ][ $term ];
+        $terms[] = 'names' === ( $args['fields'] ?? '' ) ? $name : (object) [ 'term_id' => $term, 'name' => $name ];
+    }
+    return $terms;
+}
+
+/** Match the class-name characters used by Core pill tones in the admin renderer. */
+function sanitize_html_class( string $value ): string {
+    return preg_replace( '/[^a-zA-Z0-9_-]/', '', $value );
 }

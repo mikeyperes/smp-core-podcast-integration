@@ -546,6 +546,7 @@ require $root . '/tests/import-recovery.php';
 require $root . '/tests/import-rollback.php';
 require $root . '/tests/import-title.php';
 require $root . '/tests/import-screen.php';
+require $root . '/tests/import-live.php';
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );

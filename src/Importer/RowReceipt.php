@@ -5,9 +5,9 @@ namespace SMP\Podcast\Importer;
 /** Keep a short-lived record of exactly which optional fields could not be saved. */
 final class RowReceipt {
     /** Save warnings independently of the run checkpoint, scoped to one confirmed row. */
-    public static function save( array $plan, int $id, array $warnings ): void {
+    public static function save( array $plan, int $id, array $warnings, array $details = [], string $status = '' ): void {
         if ( isset( $plan['attempt'] ) ) {
-            ( new RunStore( $plan['attempt'] ) )->save( 'receipt', [ 'id' => $id, 'warnings' => $warnings ], 86400 );
+            ( new RunStore( $plan['attempt'] ) )->save( 'receipt', compact( 'id', 'warnings', 'details', 'status' ), 86400 );
         }
     }
 
@@ -29,7 +29,8 @@ final class RowReceipt {
             return null;
         }
         $warnings = array_intersect_key( $receipt['warnings'], array_flip( $differences ) );
-        return [ 'id' => $id, 'status' => $plan['id'] ? 'updated' : 'created', 'reason' => implode( ' ', $warnings ) ];
+        $status = ( $receipt['status'] ?? '' ) ?: ( $plan['id'] ? 'updated' : 'created' );
+        return [ 'id' => $id, 'status' => $status, 'warning' => (bool) $warnings, 'reason' => implode( ' ', $warnings ) ] + ( $receipt['details'] ?? [] );
     }
 
     /** Remove the temporary receipt as soon as the corresponding checkpoint is durable. */

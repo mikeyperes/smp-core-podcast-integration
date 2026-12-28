@@ -7,9 +7,12 @@ final class RowCache {
     private bool $watching = true;
     private array $posts = [];
     private array $terms = [];
+    private array $created = [];
+    private array $assignments = [];
     private const HOOKS = [
         'clean_term_cache' => [ 'terms', 2 ],
         'create_term' => [ 'created', 3 ],
+        'set_object_terms' => [ 'assigned', 4 ],
         'wp_insert_post' => [ 'post', 2 ],
         'added_post_meta' => [ 'metadata', 2 ],
         'updated_post_meta' => [ 'metadata', 2 ],
@@ -39,7 +42,23 @@ final class RowCache {
 
     /** Capture created terms before further field handling can fail. */
     public function created( int $id, int $taxonomyId, string $taxonomy ): void {
+        $this->created[ $taxonomy ][ $id ] = true;
         $this->terms( [ $id ], $taxonomy );
+    }
+
+    /** Distinguish insertions from ordinary term cache invalidations during this write. */
+    public function wasCreated( string $taxonomy, int $id ): bool {
+        return isset( $this->created[ $taxonomy ][ $id ] );
+    }
+
+    /** Track taxonomies touched by save hooks, including defaults absent from the input. */
+    public function assigned( int $id, mixed $terms, array $termIds, string $taxonomy ): void {
+        $this->assignments[ $id ][ $taxonomy ] = true;
+    }
+
+    /** Limit automatic assignments to the imported object, excluding other hook activity. */
+    public function assignedTaxonomies( int $id ): array {
+        return array_keys( $this->assignments[ $id ] ?? [] );
     }
 
     /** Include both removed and newly assigned terms whose counts changed. */

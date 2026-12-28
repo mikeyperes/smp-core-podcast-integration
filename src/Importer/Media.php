@@ -35,7 +35,8 @@ final class Media {
     }
 
     /** Reuse local media by URL before making any request. */
-    public static function resolve( string $url ): int {
+    public static function resolve( string $url, ?bool &$added = null ): int {
+        $added = false;
         if ( ! current_user_can( 'upload_files' ) || ! wp_http_validate_url( $url ) ) {
             throw new RuntimeException( 'Check the image link and upload permission.' );
         }
@@ -76,6 +77,7 @@ final class Media {
                 wp_delete_attachment( $id, true );
                 throw new RuntimeException( 'Could not save the image address.' );
             }
+            $added = true;
             return (int) $id;
         } finally {
             if ( $file && is_file( $file ) ) {

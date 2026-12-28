@@ -7,7 +7,7 @@ use Hexa\PluginCore\Fields\Field;
 use SMP\Podcast\Content\ContentKind;
 use SMP\Podcast\Integrations\PowerPressSync;
 use RuntimeException;
-use SMP\Podcast\Importer\Fields;
+use SMP\Podcast\Importer\{Fields, RowCache, RowResult};
 use SMP\Podcast\Content\EpisodeMetadata;
 use SMP\Podcast\Frontend\EpisodeData;
 use SMP\Podcast\Frontend\VideoSourceResolver;
@@ -69,6 +69,19 @@ final class Episodes extends Structure {
     /** Resolve both relationship fields before making any changes. */
     public function prepareField( string $target, string $value ): mixed {
         return str_starts_with( $target, 'people:' ) ? People::resolve( $value ) : $value;
+    }
+
+    /** Resolve links and seasons from the same local storage used for verification. */
+    public function reportField( RowResult $result, RowCache $cache, int $id, string $field, string $value ): void {
+        parent::reportField( $result, $cache, $id, $field, $value );
+        [ $kind, $key ] = explode( ':', $this->target( $field ), 2 );
+        if ( 'people' === $kind ) {
+            foreach ( EpisodeData::relationship_ids( $key, $id ) as $person ) {
+                $result->person( $field, $person );
+            }
+        } elseif ( 'season' === $kind ) {
+            $result->taxonomy( $id, $key, $cache );
+        }
     }
 
     /** Persist only episode-specific destinations here. */

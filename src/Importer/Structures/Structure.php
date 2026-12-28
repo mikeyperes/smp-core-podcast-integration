@@ -3,7 +3,7 @@
 
 namespace SMP\Podcast\Importer\Structures;
 
-use SMP\Podcast\Importer\Media;
+use SMP\Podcast\Importer\{Media, RowCache, RowResult};
 use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 
 /** Keep row identity and field mapping independent for each structure. */
@@ -50,6 +50,15 @@ abstract class Structure {
     /** Each structure owns storage beyond the four generic destinations. */
     public function writeField( int $id, string $kind, string $key, mixed $value ): void {
         throw new \LogicException( 'This structure has no writer for ' . $kind . '.' );
+    }
+
+    /** Give each destination its verified readback and a shared place for related objects. */
+    public function reportField( RowResult $result, RowCache $cache, int $id, string $field, string $value ): void {
+        $result->fields[ $field ] = $value;
+        [ $kind, $key ] = explode( ':', $this->target( $field ), 2 );
+        if ( 'terms' === $kind ) {
+            $result->taxonomy( $id, $key, $cache );
+        }
     }
 
     /** Validate only the links designated by the owning structure. */

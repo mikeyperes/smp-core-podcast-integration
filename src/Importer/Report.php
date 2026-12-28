@@ -32,13 +32,29 @@ final class Report {
         return $run;
     }
 
-    /** Hide pending items and return the full ledger only on reload or completion. */
+    /** Identify a queue entry by section and row without disclosing the private snapshot. */
+    private static function entry( array $run, int $position ): ?array {
+        if ( ! isset( $run['pending'][ $position ] ) ) {
+            return null;
+        }
+        [ $section, $number ] = $run['pending'][ $position ];
+        return [ 'section' => $section, 'row' => $run['sections'][ $section ]['rows'][ $number ] ];
+    }
+
+    /** Send one authoritative delta per step, with complete rows at start, reload and completion. */
     public static function view( array $run, bool $full = false ): array {
+        // Summary: expose the finished and next rows with each checkpoint.
+        // Issue: the operator saw only a counter until the entire run finished.
+        // Solution: derive both entries from the locked cursor, including at section boundaries.
+        // Test: import-live.php verifies deltas and restored rows.
         $run['total'] = count( $run['pending'] );
-        $run['current'] = $run['pending'][ $run['processed'] ][0] ?? null;
+        $run['finished'] = self::entry( $run, $run['processed'] - 1 );
+        $run['next'] = self::entry( $run, $run['processed'] );
+        $run['current'] = $run['next']['section'] ?? null;
         unset( $run['pending'] );
         foreach ( $run['sections'] as &$part ) {
-            if ( $full || $run['done'] ) {
+            $part['totals']['pending'] = $part['total'] - $part['processed'];
+            if ( $full || $run['done'] || ! $run['processed'] ) {
                 $part['rows'] = array_values( $part['rows'] );
             } else {
                 unset( $part['rows'] );

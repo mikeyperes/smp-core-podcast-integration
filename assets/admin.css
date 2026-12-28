@@ -456,3 +456,11 @@
 .smp-scan [data-smp-history] { padding-top: 12px; border-top: 1px solid var(--smp-line); }
 .smp-scan [data-smp-history] summary { cursor: pointer; font-weight: 600; }
 .smp-scan [data-smp-attribution] a { width: fit-content; max-width: 100%; }
+
+/* Keep long field values and complete media addresses readable in the import panel. */
+.smp-scan [data-smp-state="working"] { background: #eef6ff; scroll-margin-block: 76px; }
+.smp-scan .smp-result { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 18px; }
+.smp-scan .smp-result > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.smp-scan .smp-result-field { white-space: pre-wrap; }
+.smp-scan .smp-result a { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.smp-scan .smp-result img { width: 72px; height: 72px; object-fit: contain; border-radius: 4px; }

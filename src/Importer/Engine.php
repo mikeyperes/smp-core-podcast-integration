@@ -59,8 +59,12 @@ final class Engine {
         foreach ( $this->types as $id => $type ) {
             $sections[ $id ] = [ 'source' => $this->description( $type ) ];
         }
-        return $this->present( [ 'sections' => $sections, 'last' => $run && ! $run['done']
-            ? $this->present( Report::view( $run, true ) ) : $this->history->read( 'last' ) ] );
+        $last = $this->history->read( 'last' );
+        if ( $run && ! $run['done'] ) {
+            $last = $this->present( Report::view( $run, true ) );
+            $last['working'] = $this->store->read( 'working' ) === [ $run['token'], $run['processed'] ];
+        }
+        return $this->present( [ 'sections' => $sections, 'last' => $last ] );
     }
 
     /** Read available records without turning an unreadable section into a successful empty one. */
@@ -107,7 +111,7 @@ final class Engine {
         $this->store->save( 'scan', $scan );
         $this->store->clear( 'reading' );
         unset( $scan['digests'] );
-        return $this->present( $scan + [ 'done' => true ] );
+        return $this->present( $scan + [ 'done' => true, 'selected' => array_keys( Dependencies::eligible( $scan['sections'] ) ) ] );
     }
 
     /** Rebuild the selected set from the stored preview, including required targets. */
@@ -170,44 +174,54 @@ final class Engine {
             if ( $run['done'] ) {
                 return $this->present( Report::view( $run ) );
             }
-            [ $id, $n ] = $run['pending'][ $run['processed'] ];
-            $item = $this->store->read( 'items_' . $ticket )[ $id ][ $n ] ?? null;
-            if ( ! $item ) {
-                throw new AjaxFailure( 'Import data expired. Scan again.' );
-            }
-            [ $record, $row ] = $item;
-            $type = $this->types[ $id ];
-            $attempt = $row + [ 'attempt' => $ticket . ':' . $id . ':' . $n ];
+            $this->store->save( 'working', [ $ticket, $run['processed'] ], 120 );
             try {
-                // A crash after the write but before the checkpoint must never create a second post.
-                $now = Planner::compare( $type, new Dataset( [ $n => $record ] ), $this->scopes[ $id ] )['rows'][0];
-                $saved = RowReceipt::recover( $attempt, $now );
-                if ( $saved ) {
-                    $outcome = $saved;
-                } elseif ( 'unchanged' === $now['status'] ) {
-                    $outcome = [ 'status' => 'skipped', 'reason' => 'Already saved.' ];
-                } elseif ( $now !== $row ) {
-                    $outcome = [ 'status' => 'failed', 'reason' => 'Record changed during import. Scan again.' ];
-                } else {
-                    $outcome = ( $this->write )( $type, $record, $attempt );
-                }
-            } catch ( Throwable $error ) {
-                $outcome = [ 'status' => 'failed', 'reason' => $error->getMessage() ?: 'Could not save this record.' ];
+                return $this->advance( $run, $ticket );
+            } finally {
+                $this->store->clear( 'working' );
             }
-            $part = &$run['sections'][ $id ];
-            $part['rows'][ $n ] = $outcome + $part['rows'][ $n ];
-            ++$part['totals'][ $outcome['status'] ];
-            ++$part['processed'];
-            unset( $part );
-            $run['done'] = ++$run['processed'] === count( $run['pending'] );
-            $this->store->save( 'run', $run, 86400 );
-            RowReceipt::clear( $attempt );
-            $result = $this->present( Report::view( $run ) );
-            if ( $run['done'] ) {
-                $this->history->save( 'last', $result, 86400 );
-                $this->store->clear( 'items_' . $ticket );
-            }
-            return $result;
         } );
+    }
+
+    /** Advance exactly one item while the site lock and observable working marker are held. */
+    private function advance( array $run, string $ticket ): array {
+        [ $id, $n ] = $run['pending'][ $run['processed'] ];
+        $item = $this->store->read( 'items_' . $ticket )[ $id ][ $n ] ?? null;
+        if ( ! $item ) {
+            throw new AjaxFailure( 'Import data expired. Scan again.' );
+        }
+        [ $record, $row ] = $item;
+        $type = $this->types[ $id ];
+        $attempt = $row + [ 'attempt' => $ticket . ':' . $id . ':' . $n ];
+        try {
+            // A crash after the write but before the checkpoint must never create a second post.
+            $now = Planner::compare( $type, new Dataset( [ $n => $record ] ), $this->scopes[ $id ] )['rows'][0];
+            $saved = RowReceipt::recover( $attempt, $now );
+            if ( $saved ) {
+                $outcome = $saved;
+            } elseif ( 'unchanged' === $now['status'] ) {
+                $outcome = [ 'status' => 'skipped', 'reason' => 'Already saved.' ];
+            } elseif ( $now !== $row ) {
+                $outcome = [ 'status' => 'failed', 'reason' => 'Record changed during import. Scan again.' ];
+            } else {
+                $outcome = ( $this->write )( $type, $record, $attempt );
+            }
+        } catch ( Throwable $error ) {
+            $outcome = [ 'status' => 'failed', 'reason' => $error->getMessage() ?: 'Could not save this record.' ];
+        }
+        $part = &$run['sections'][ $id ];
+        $part['rows'][ $n ] = $outcome + $part['rows'][ $n ];
+        ++$part['totals'][ $outcome['status'] ];
+        ++$part['processed'];
+        unset( $part );
+        $run['done'] = ++$run['processed'] === count( $run['pending'] );
+        $this->store->save( 'run', $run, 86400 );
+        RowReceipt::clear( $attempt );
+        $result = $this->present( Report::view( $run ) );
+        if ( $run['done'] ) {
+            $this->history->save( 'last', $result, 86400 );
+            $this->store->clear( 'items_' . $ticket );
+        }
+        return $result;
     }
 }

@@ -16,6 +16,10 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ## Admin
 
+### Sync / Import (3.18.0)
+
+Live row updates, result folds and thumbnail styles use the existing dashboard-only admin.js and admin.css. No new public assets or external libraries load. The observer runs only while a saved source has an incomplete run.
+
 ### Sync / Import (3.15.0)
 
 The existing dashboard `assets/admin.css` and `assets/admin.js` handle the scanner only inside the settings form. The combined scan uses Core cards, detail folds, external links, pills, buttons and task progress. Only the import panel sizes selection controls and wraps the toolbar. Direct and AJAX tab visits use the same initializer. There is no new front-end asset. Check the homepage, an article, the podcast page and Settings before and after updating. Only Settings should include the dashboard assets.

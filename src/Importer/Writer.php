@@ -23,7 +23,8 @@ final class Writer {
         $fields = $id ? array_intersect_key( $fields, array_flip( array_column( $plan['changes'], 'field' ) ) )
             : array_filter( $fields, static fn( $v ) => '' !== trim( $v ) );
         $post = $other = $warnings = [];
-        $image = $imageField = '';
+        $images = $partial = [];
+        $report = new RowResult();
         foreach ( $fields as $field => $value ) {
             $target = $structure->target( $field );
             [ $kind, $name ] = explode( ':', $target, 2 );
@@ -36,8 +37,7 @@ final class Writer {
                     $post[ $name ] = str_contains( $value, '<' ) ? wp_kses_post( $value ) : $value;
                 }
             } elseif ( 'image' === $kind ) {
-                $image = $value;
-                $imageField = $field;
+                $images[ $field ] = $value;
                 unset( $fields[ $field ] );
             } else {
                 try {
@@ -50,36 +50,47 @@ final class Writer {
                     $warnings[ $field ] = $error->getMessage() . ( $id ? ' Existing links kept.' : '' );
                     if ( ! $id && $error->resolved ) {
                         $other[ $target ] = $error->resolved;
+                        $partial[] = $field;
                     }
                     unset( $fields[ $field ] );
                 }
             }
         }
         $changed = ! $id || $post || $other;
-        $pending = $warnings;
-        if ( $imageField ) {
-            $pending[ $imageField ] = 'Image processing interrupted. Scan again to retry it.';
-        }
-        $saved = $this->persist( $structure, $plan, $type, $post, $other, $fields, $pending );
-        if ( $image ) {
+        $saved = $this->persist(
+            $structure, $plan, $type, $post, $other, $fields, $warnings, $partial, $report, $images
+        );
+        foreach ( $images as $field => $url ) {
+            $thumbnail = 0;
+            $added = false;
             try {
-                $thumbnail = Media::resolve( $image );
-                if ( $thumbnail !== (int) get_post_thumbnail_id( $saved ) && ! set_post_thumbnail( $saved, $thumbnail ) ) {
+                $thumbnail = Media::resolve( $url, $added );
+                if ( $thumbnail !== (int) get_post_thumbnail_id( $saved ) ) {
+                    set_post_thumbnail( $saved, $thumbnail );
+                }
+                if ( $thumbnail !== (int) get_post_thumbnail_id( $saved ) ) {
                     throw new RuntimeException( 'Could not set the featured image.' );
                 }
                 $changed = true;
+                $report->fields[ $field ] = (string) wp_get_attachment_url( $thumbnail );
             } catch ( Throwable $error ) {
-                $warnings[ $imageField ] = 'Image skipped. ' . $error->getMessage();
+                $warnings[ $field ] = 'Image skipped. ' . $error->getMessage();
             }
+            $report->asset( $field, $url, $thumbnail, $added, $warnings[ $field ] ?? '' );
         }
-        if ( $imageField && $warnings ) {
-            RowReceipt::save( $plan, $saved, $warnings );
+        $status = $id ? ( $changed ? 'updated' : 'skipped' ) : 'created';
+        $details = $report->details( $saved );
+        if ( $images ) {
+            RowReceipt::save( $plan, $saved, $warnings, $details, $status );
         }
-        return [ 'id' => $saved, 'status' => $id ? ( $changed ? 'updated' : 'skipped' ) : 'created', 'reason' => implode( ' ', $warnings ) ];
+        return [ 'id' => $saved, 'status' => $status, 'warning' => (bool) $warnings, 'reason' => implode( ' ', $warnings ) ] + $details;
     }
 
     /** Commit the post only after a readback through the same mapped fields. */
-    private function persist( Structure $structure, array $plan, string $type, array $post, array $other, array $fields, array $pending ): int {
+    private function persist(
+        Structure $structure, array $plan, string $type, array $post, array $other, array $fields,
+        array $pending, array $partial, RowResult $report, array $images
+    ): int {
         global $wpdb;
         $id = $plan['id'];
         if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
@@ -107,13 +118,31 @@ final class Writer {
             foreach ( $other as $target => $value ) {
                 FieldWriter::save( $structure, $id, $target, $value );
             }
-            $remaining = $structure->differences( $structure->values( $id, array_keys( $fields ) ), $fields );
+            // Summary: report saved values, including the valid subset of optional references.
+            // Issue: the previous result discarded the verified values and all relationship IDs.
+            // Solution: reuse the transactional readback and let each field owner describe its objects.
+            // Test: import-live.php checks the values and related objects after recovery.
+            $values = $structure->values( $id, array_merge( array_keys( $fields ), $partial ) );
+            $remaining = $structure->differences( $values, $fields );
             if ( $remaining || get_post_status( $id ) !== $plan['publication'] ) {
                 throw new RuntimeException( 'Could not verify ' . ( $remaining[0]['field'] ?? 'status' ) . '. Changes rolled back.' );
             }
-            if ( $pending ) {
-                RowReceipt::save( $plan, $id, $pending );
+            foreach ( $values as $field => $value ) {
+                $structure->reportField( $report, $cache, $id, $field, $value );
             }
+            // Summary: include implicit classifications in the same row result.
+            // Issue: a save hook can assign defaults without a corresponding source column.
+            // Solution: read the row's touched taxonomies once after all field writes.
+            // Test: import-live.php covers automatic assignments alongside explicit tags.
+            foreach ( $cache->assignedTaxonomies( $id ) as $taxonomy ) {
+                $report->taxonomy( $id, $taxonomy, $cache );
+            }
+            $details = $report->details( $id );
+            foreach ( $images as $field => $source ) {
+                $pending[ $field ] = 'Image processing interrupted. Scan again to retry it.';
+                $details['assets'][] = [ 'field' => $field, 'source' => $source, 'status' => 'skipped', 'reason' => $pending[ $field ] ];
+            }
+            RowReceipt::save( $plan, $id, $pending, $details );
             if ( false === $wpdb->query( 'COMMIT' ) ) {
                 throw new RuntimeException( 'Could not confirm the write. Scan again.' );
             }

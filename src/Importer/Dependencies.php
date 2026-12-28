@@ -93,9 +93,9 @@ final class Dependencies {
         return $plan;
     }
 
-    /** Expand only server-issued prerequisites, never row content supplied by the browser. */
-    public static function selection( array $sections, array $keys ): array {
-        $allowed = $selected = [];
+    /** Use one eligibility rule for initial checks and server-side review. */
+    public static function eligible( array $sections ): array {
+        $allowed = [];
         foreach ( $sections as $id => $section ) {
             foreach ( $section['rows'] as $row ) {
                 if ( in_array( $row['status'], [ 'new', 'changed' ], true ) ) {
@@ -103,6 +103,13 @@ final class Dependencies {
                 }
             }
         }
+        return $allowed;
+    }
+
+    /** Expand only server-issued prerequisites, never row content supplied by the browser. */
+    public static function selection( array $sections, array $keys ): array {
+        $allowed = self::eligible( $sections );
+        $selected = [];
         if ( ! $keys || count( $keys ) !== count( array_unique( $keys ) ) ) {
             throw new AjaxFailure( 'Choose one or more new or changed rows.' );
         }
