@@ -1,12 +1,15 @@
 <?php
-/** Describes the existing manual WP All Import workflow. */
+/** Read saved workbooks without exposing transport code to structures. */
 
 namespace SMP\Podcast\EpisodeSources;
 
+use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
+use SMP\Podcast\Importer\{Catalog, Dataset};
+use SMP\Podcast\Importer\Structures\Structure;
 use SMP\Podcast\Settings\PodcastSettings;
 
 /** Keeps both spreadsheet fields in their original groups and storage locations. */
-final class GoogleSheet implements MappedSource {
+final class GoogleSheet implements MappedSource, ImportSource {
     public const ID = 'google-sheet';
 
     /** Supply the stored identifier for manual imports. */
@@ -55,17 +58,56 @@ final class GoogleSheet implements MappedSource {
 
     /** Show both links with sharing steps, then the import files under Advanced. */
     public function fields(): array {
-        return [ 'field_68490cabe88f', 'field_68490cabe879f', 'field_import_settings_episode', 'field_import_settings_profiles' ];
+        return array_merge( array_keys( $this->column_maps() ), [ 'field_import_settings_episode', 'field_import_settings_profiles' ] );
     }
 
     /** Place each fixed list immediately after the link it describes. */
     public function column_maps(): array {
-        return [
-            'field_68490cabe88f' => [ 'id' => 'episodes', 'scanner' => Scan\Episodes::class, 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => SheetColumns::EPISODES ],
-            'field_68490cabe879f' => [ 'id' => 'guests', 'scanner' => Scan\Hosts::class, 'option' => 'profiles_google_sheet_profiles', 'title' => 'Host columns', 'columns' => SheetColumns::GUESTS ],
-        ];
+        $maps = [];
+        foreach ( Catalog::all() as $structure ) {
+            $info = $structure->definition();
+            if ( isset( $info['field'], $info['option'] ) ) {
+                $maps[ $info['field'] ] = $info + [ 'scanner' => get_class( $structure ) ];
+            }
+        }
+        return $maps;
     }
 
-    /** WP All Import already owns the manual workflow and all of its hooks. */
+    /** Only read a saved link that validates against the fixed export origin. */
+    private function saved( Structure $structure ): string {
+        $link = self::link( $structure->definition()['option'] ?? '' );
+        if ( '' === $link ) {
+            throw new AjaxFailure( 'Save a sheet link first.' );
+        }
+        SheetHeaders::export_url( $link, false );
+        return $link;
+    }
+
+    /** Name the exact workbook and tab without sending user credentials to the provider. */
+    public function describe( Structure $structure ): array {
+        $link = $this->saved( $structure );
+        $url = SheetHeaders::export_url( $link, false );
+        $key = 'smp_podcast_title_' . md5( $url );
+        $title = get_transient( $key );
+        if ( ! $title ) {
+            $response = wp_safe_remote_get( explode( '/export?', $url )[0] . '/edit', [
+                'timeout' => 8, 'limit_response_size' => 262144,
+            ] );
+            if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response )
+                || ! preg_match( '~<title[^>]*>(.*?) - Google Sheets</title>~is', wp_remote_retrieve_body( $response ), $match ) ) {
+                throw new AjaxFailure( 'Cannot verify the sheet title. Check sharing and try again.' );
+            }
+            $title = html_entity_decode( $match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+            set_transient( $key, $title, 300 );
+        }
+        return [ 'title' => $title, 'link' => $link, 'identity' => $url ];
+    }
+
+    /** Translate only this structure's saved, fresh export. */
+    public function read( Structure $structure ): Dataset {
+        return SheetRecords::map( $structure, SheetHeaders::rows( $this->saved( $structure ) ) );
+    }
+
+    /** Imports run only after an explicit review and confirmation. */
     public function register_hooks(): void {}
 }

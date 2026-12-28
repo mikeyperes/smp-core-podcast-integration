@@ -84,7 +84,7 @@ final class SheetHeaders {
             'headers' => [ 'Accept' => 'text/csv' ],
         ] );
         if ( is_wp_error( $response ) ) {
-            throw new AjaxFailure( 'Could not reach Google. Check again.' );
+            throw new AjaxFailure( 'Could not reach Google. Check the connection or retry after a timeout.' );
         }
         $status = wp_remote_retrieve_response_code( $response );
         $type = strtolower( wp_remote_retrieve_header( $response, 'content-type' ) );
@@ -95,6 +95,9 @@ final class SheetHeaders {
             throw new AjaxFailure( 'Could not read the sheet. Check again.' );
         }
         $body = wp_remote_retrieve_body( $response );
+        if ( preg_match( '/^\s*<(?:!doctype|html|form|head)\b/i', $body ) ) {
+            return null;
+        }
         if ( strlen( $body ) >= $limit ) {
             throw new AjaxFailure( 'The sheet is too large to check.' );
         }

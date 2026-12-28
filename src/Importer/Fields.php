@@ -1,10 +1,10 @@
 <?php
-/** Declare the fixed first-row names for the two Google Sheets. */
+/** Define the portable field sets for each podcast record. */
 
-namespace SMP\Podcast\EpisodeSources;
+namespace SMP\Podcast\Importer;
 
-/** Each header maps to whether it is required for its sheet. */
-final class SheetColumns {
+/** Each field declares whether a source must provide the column. */
+final class Fields {
     public const EPISODES = [
         'title' => true,
         'guest' => false,

@@ -185,14 +185,14 @@
 .smp-scan summary:focus-visible { outline: 2px solid var(--hpc-blue, #2271b1); outline-offset: -2px; }
 .smp-scan .smp-scan-issue { color: #a12820; font-weight: 600; }
 .smp-scan .smp-scan-field { margin: 2px 0 16px; }
-.smp-scan .smp-scan-pair { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.smp-scan .smp-scan-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; }
 .smp-scan .smp-scan-pair > div { flex: 1 1 16rem; padding: 12px; border-radius: 6px; background: #f5f6f7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .smp-scan .smp-scan-pair > div + div { background: #eef5ff; }
 .smp-scan .smp-scan-pair strong { display: block; margin-bottom: 6px; color: #445368; }
 .smp-scan [data-hpc-runner-progress] { margin: 0; }
-.smp-scan .hpc-runner-meter span { width: 35%; animation: smp-scan-progress 1.4s ease-in-out infinite alternate; }
+.smp-scan.is-scanning .hpc-runner-meter span { width: 35%; animation: smp-scan-progress 1.4s ease-in-out infinite alternate; }
 @keyframes smp-scan-progress { to { transform: translateX(185%); } }
-@media (prefers-reduced-motion: reduce) { .smp-scan .hpc-runner-meter span { animation: none; width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .smp-scan.is-scanning .hpc-runner-meter span { animation: none; width: 100%; } }
 
 .smp-settings .smp-sheet-link { display: block; overflow-wrap: anywhere; margin: 4px 0 12px; }
 .smp-settings .smp-mapped-field > .hpc-section { margin-top: 12px; }
@@ -429,3 +429,12 @@
         flex-direction: column;
     }
 }
+
+/* Keep each import action and each field comparison on its own line. */
+.smp-scan [hidden] { display: none !important; }
+.smp-scan [data-smp-actions]:not([hidden]), .smp-scan [data-smp-attribution], .smp-scan [data-smp-history] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.smp-scan [data-smp-actions] button { width: 100%; justify-content: center; }
+.smp-scan .smp-pick { display: block; padding: 12px 4px 0; }
+.smp-scan [data-smp-history] { padding-top: 12px; border-top: 1px solid var(--smp-line); }
+.smp-scan [data-smp-history] summary { cursor: pointer; font-weight: 600; }
+.smp-scan [data-smp-attribution] a { width: fit-content; max-width: 100%; }

@@ -55,6 +55,35 @@ $GLOBALS['test_delete_post_meta_failures'] = [];
  * the same COUNT(*) > 1 boundary used in production.
  */
 final class TestWpdb {
+    public string $prefix = 'fixture_';
+    public bool $locked = false;
+    private array $checkpoint = [];
+
+    /** Model competing connections and automatic release. */
+    public function get_var( string $query ): int {
+        if ( str_contains( $query, 'RELEASE_LOCK' ) ) {
+            $this->locked = false;
+            return 1;
+        }
+        if ( $this->locked ) {
+            return 0;
+        }
+        $this->locked = true;
+        return 1;
+    }
+
+    /** Snapshot mutable fixture storage so the real writer exercises its rollback path. */
+    public function query( string $query ): int {
+        foreach ( [ 'import_posts', 'test_posts', 'test_post_meta_values', 'test_post_meta_rows' ] as $key ) {
+            if ( 'START TRANSACTION' === $query ) {
+                $this->checkpoint[ $key ] = $GLOBALS[ $key ];
+            } elseif ( 'ROLLBACK' === $query ) {
+                $GLOBALS[ $key ] = $this->checkpoint[ $key ];
+            }
+        }
+        return 1;
+    }
+
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
     public string $last_error = '';
@@ -177,7 +206,7 @@ function set_transient( string $key, mixed $value, int $ttl ): bool { $GLOBALS['
 /** Clear a stale result on explicit retry. */
 function delete_transient( string $key ): bool { unset( $GLOBALS['sheet_cache'][ $key ] ); return true; }
 /** Count outbound requests and provide a deterministic first row. */
-function wp_safe_remote_get( string $url, array $args ): array { ++$GLOBALS['sheet_fetches']; return $GLOBALS['sheet_response']; }
+function wp_safe_remote_get( string $url, array $args ): array|WP_Error { ++$GLOBALS['sheet_fetches']; return $GLOBALS['sheet_response']; }
 /** The fixture models HTTP responses, without transport errors. */
 function is_wp_error( mixed $response ): bool { return $response instanceof WP_Error; }
 /** Supply the response code for the simulated export. */
@@ -484,8 +513,14 @@ check( SMP\Podcast\Settings\PodcastSettings::is_link( 'https://open.spotify.com/
 check( ! SMP\Podcast\Settings\PodcastSettings::is_link( 'https://example.test/extra words' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'https://bad..host/' ) && ! SMP\Podcast\Settings\PodcastSettings::is_link( 'ftp://example.test' ), 'malformed addresses do not count as links' );
 check( true !== SMP\Podcast\EpisodeSources\SourceSettings::validate( true, 'unknown-source' ), 'undeclared IDs cannot replace the selection' );
 // Run each structure against isolated fixtures before restoring podcast settings.
+require $root . '/tests/support/import.php';
 require $root . '/tests/scan-episodes.php';
 require $root . '/tests/scan-hosts.php';
+require $root . '/tests/import-google.php';
+require $root . '/tests/import-media.php';
+require $root . '/tests/import-source.php';
+require $root . '/tests/import-engine.php';
+require $root . '/tests/import-access.php';
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );
@@ -813,7 +848,6 @@ check(
 $GLOBALS['test_is_admin'] = true;
 $GLOBALS['test_current_screen'] = (object) [ 'base' => 'post', 'action' => 'add', 'post_type' => 'post' ];
 eval('namespace SMP\\VerifiedProfiles\\Schema; final class ProfileSchema { public static function profile_type(int $id): string {return $id===999 ? \'person\' : \'organization\';}}');
-eval('namespace SMP\\VerifiedProfiles\\ProfileTypes; final class ProfileTypes { public static function guest_type(): string {return \'podcast-guest\';}}');
 $GLOBALS['test_posts'][999] = new WP_Post(['ID'=>999,'post_type'=>'podcast-guest','post_status'=>'publish']);
 $GLOBALS['test_options']['option_podcast_default_host'] = 999;
 $GLOBALS['test_options']['enable_post_functionality'] = true;

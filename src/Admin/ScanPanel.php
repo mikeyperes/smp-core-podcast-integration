@@ -1,41 +1,47 @@
 <?php
-/** Render the read-only Sync / Import section inside the Google Sheet settings. */
-
+/** Render the same one-column import workflow for every registered source. */
 namespace SMP\Podcast\Admin;
 
-use Hexa\PluginCore\WpAdminComponents\CoreUi;
-use Hexa\PluginCore\WpAdminComponents\DynamicButton;
-use Hexa\PluginCore\WpAdminComponents\TaskRunner;
-use SMP\Podcast\EpisodeSources\GoogleSheet;
+use Hexa\PluginCore\WpAdminComponents\{CoreUi, DynamicButton, TaskRunner};
 use SMP\Podcast\EpisodeSources\Registry;
+use SMP\Podcast\Importer\{Catalog, Source};
 
-/** Reuse the settings form's source selection without posting a new setting. */
+/** The panel is independent of the surrounding settings form's save action. */
 final class ScanPanel {
-    /** Keep every structure's label and saved link tied to its column declaration. */
-    public static function render( GoogleSheet $source ): string {
-        $options = '';
-        foreach ( $source->column_maps() as $list ) {
-            $scanner = new $list['scanner']();
-            $options .= '<option value="' . esc_attr( $list['id'] ) . '">' . esc_html( $scanner->label() ) . '</option>';
-        }
-        $button = DynamicButton::render( [
-            'label' => 'Scan sheet', 'working_label' => 'Scanning…',
-            'attrs' => [ 'data-smp-run-scan' => true ], 'disabled' => true, 'render_assets' => false,
+    /** Render a Core control that can never submit the settings form. */
+    private static function button( string $key, string $label ): string {
+        return DynamicButton::render( [
+            'label' => $label, 'working_label' => 'Working…', 'render_assets' => false,
+            'attrs' => [ 'data-smp-import' => $key ], 'disabled' => 'scan' === $key,
         ] );
-        $badges = '';
-        foreach ( [ 'new' => 'success', 'changed' => 'warning', 'unchanged' => 'neutral', 'problems' => 'danger' ] as $state => $tone ) {
-            $label = 'problems' === $state ? 'Problem' : ucfirst( $state );
-            $badges .= '<template data-smp-badge="' . $state . '">' . CoreUi::pill( $label, $tone ) . '</template>';
+    }
+
+    /** Provide accessible labels and templates without embedding private source data. */
+    public static function render( Source $source ): string {
+        $options = $badges = '';
+        foreach ( Catalog::all() as $id => $structure ) {
+            $options .= '<option value="' . esc_attr( $id ) . '">' . esc_html( $structure->label() ) . '</option>';
         }
-        $body = '<section id="smp-sync-import" class="smp-scan hpc-runner-app" data-smp-scan data-saved-source="'
+        foreach ( [ 'new' => 'success', 'changed' => 'warning', 'unchanged' => 'neutral', 'problems' => 'danger',
+            'created' => 'success', 'updated' => 'success', 'skipped' => 'neutral', 'failed' => 'danger', 'pending' => 'warning' ] as $state => $tone ) {
+            $badges .= '<template data-smp-badge="' . $state . '">' . CoreUi::pill( 'problems' === $state ? 'Problem' : ucfirst( $state ), $tone ) . '</template>';
+        }
+        $id = Registry::selected() === $source->id() ? 'smp-sync-import' : 'smp-sync-import-' . $source->id();
+        $body = '<section id="' . esc_attr( $id ) . '" class="smp-scan hpc-runner-app" data-smp-scan data-saved-source="'
             . esc_attr( Registry::selected() ) . '" aria-label="Sync / Import">'
-            . '<div class="smp-scan-heading"><strong>' . esc_html( $source->label() ) . '</strong>'
-            . CoreUi::pill( 'Dry run only', 'neutral' ) . '</div>'
             . '<label><span class="hexa-field-label">Structure</span><select data-smp-structure>' . $options . '</select></label>'
-            . '<div>' . $button . '</div>'
+            . '<div class="smp-scan-heading" data-smp-attribution></div>'
+            . '<div data-smp-actions="scan">' . self::button( 'scan', 'Scan' ) . '</div>'
             . '<div role="status" aria-atomic="true" data-smp-scan-status></div>'
-            . TaskRunner::progress( [ 'title' => 'Reading sheet…' ] )
-            . '<div data-smp-totals hidden></div><div data-smp-rows hidden></div>' . $badges . '</section>';
+            . TaskRunner::progress( [ 'title' => 'Reading source…', 'stop' => true ] )
+            . '<div data-smp-totals hidden></div>'
+            . '<div data-smp-actions="pick" hidden>' . self::button( 'new', 'Select all new' )
+            . self::button( 'changed', 'Select all changed' ) . self::button( 'clear', 'Clear selection' ) . '</div>'
+            . '<div data-smp-rows hidden></div>'
+            . '<div data-smp-actions="pick" hidden>' . self::button( 'review', 'Review selection' ) . '</div>'
+            . '<div data-smp-actions="review" hidden>' . self::button( 'confirm', 'Confirm import' ) . self::button( 'back', 'Back to selection' ) . '</div>'
+            . '<div data-smp-actions="resume" hidden>' . self::button( 'resume', 'Resume import' ) . '</div>'
+            . '<div data-smp-history hidden></div>' . $badges . '</section>';
         return CoreUi::card( [ 'title' => 'Sync / Import', 'body_html' => $body ] );
     }
 }

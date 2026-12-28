@@ -3,8 +3,10 @@
 
 use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
-use SMP\Podcast\EpisodeSources\Scan\Episodes;
-use SMP\Podcast\EpisodeSources\Scan\SheetScan;
+use SMP\Podcast\Importer\Structures\Episodes;
+use SMP\Podcast\EpisodeSources\SheetRecords;
+use SMP\Podcast\Importer\Planner;
+use SMP\Podcast\Admin\ImportController;
 use SMP\Podcast\EpisodeSources\SheetHeaders;
 
 /** Isolate scan fixtures from the rest of the plugin's test runner. */
@@ -20,7 +22,7 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
     // Read through the same CSV stream used by the administrator action.
     $scan = static function ( string $csv ) use ( $list, $structure, $site, $link ): array {
         $GLOBALS['sheet_response'] = [ 'status' => 200, 'content-type' => 'text/csv', 'body' => $csv ];
-        return SheetScan::compare( $structure, $list['columns'], SheetHeaders::rows( $link ), $site, static fn( $id ) => $site[ $id ] );
+        return Planner::compare( $structure, SheetRecords::map( $structure, SheetHeaders::rows( $link ) ), 'fixture', $site, static fn( $id ) => $site[ $id ] );
     };
     $GLOBALS['sheet_fetches'] = 0;
     $header = "title,,urls_youtube,Audio File,Content\n";
@@ -28,9 +30,8 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
     check( [ 'new' => 1, 'changed' => 1, 'unchanged' => 1, 'problems' => 1 ] === $report['totals'], 'Episode totals classify each data row exactly once' );
     check( [ 2, 4, 5, 6 ] === array_column( $report['rows'], 'row' ), 'Quoted line breaks and empty rows preserve spreadsheet numbering' );
     check( [
-        [ 'field' => 'title', 'site' => 'Old name', 'sheet' => 'Renamed' ],
-        [ 'field' => 'Audio File', 'site' => 'before.mp3', 'sheet' => '' ],
-    ] === $report['rows'][0]['changes'], 'YouTube ID matches a renamed interview and shows both sides including blanks' );
+        [ 'field' => 'title', 'site' => 'Old name', 'source' => 'Renamed' ],
+    ] === $report['rows'][0]['changes'], 'YouTube ID matches a renamed interview and ignores a blank audio cell' );
     check( 'Missing title' === $report['rows'][3]['reason'], 'Missing episode identity is a problem' );
     check( 1 === $scan( "title,Audio File\nSame,\n" )['totals']['unchanged'], 'Absent optional columns are ignored and a unique title can match' );
     check( 1 === $scan( $header . "Same,,abcdefghijk,,\n" )['totals']['new'], 'Conflicting video IDs never match on title alone' );
@@ -49,18 +50,30 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
     $request = new AjaxRequest( [ 'sheet' => 'episodes' ] );
     $blocked = false;
     try {
-        SheetScan::run( $request );
+        ImportController::scan( $request );
     } catch ( AjaxFailure $error ) {
-        $blocked = str_contains( $error->getMessage(), 'not readable' );
+        $blocked = str_contains( $error->getMessage(), 'sharing' );
     }
     check( $blocked, 'Unreadable sheets never enter matching' );
     $GLOBALS['test_options']['option_podcast_episode_source'] = 'website';
     $before = $GLOBALS['sheet_fetches'];
     try {
-        SheetScan::run( $request );
+        ImportController::scan( $request );
     } catch ( AjaxFailure $error ) {
         // The saved source is checked before contacting Google.
     }
     check( $before === $GLOBALS['sheet_fetches'], 'A different saved source prevents a sheet request' );
+    check( 2 === $scan( $header . "Twin,,abcdefghijk,,\ntwin,,zzzzzzzzzzz,,\n" )['totals']['problems'], 'Repeated titles cannot silently create two videos' );
+    check( 1 === $scan( "title,Audio File\nOne,not-a-link\n" )['totals']['problems'], 'Invalid audio links are not imported' );
+    check( 1 === $scan( "title,Audio File\nOne,extra,another\n" )['totals']['problems'], 'Wrong column count is reported' );
+    check( [] === $structure->differences( [ 'Content' => 'Keep', 'Slug' => 'keep' ], [ 'Content' => ' ', 'Slug' => '' ] ), 'Empty source text and slugs keep site values' );
+    check( 1 === $scan( "title,Audio File\n  東京の対話  ,\n" )['totals']['new'], 'Unicode titles survive stray spaces' );
+    check( '' !== $structure->validate( [ 'release_date' => '2026-02-31' ] ), 'Impossible date fails validation without introducing a new mapped column' );
+    check( '' === $structure->validate( [ 'Content' => str_repeat( '文', 100000 ) ] ), 'Long episode descriptions stay intact' );
+    check( '' !== $structure->validate( [ 'title' => str_repeat( 'a', 5000 ) ] ), 'Excessive identity text is rejected' );
+    check( 'people:profiles' === $structure->target( 'guest' ) && 'people:hosts' === $structure->target( 'host' ), 'Host and guest relationships have distinct destinations' );
+    check( [ 8 ] === \SMP\Podcast\Importer\People::resolve( '  JO  Park ', [ 8 => [ 'name' => 'Jo Park' ] ] ), 'Unique profile references resolve to site IDs' );
+    import_rejects( static fn() => \SMP\Podcast\Importer\People::resolve( 'No Guest', [] ), 'Missing profile', 'Unknown people never create a profile' );
+    import_rejects( static fn() => \SMP\Podcast\Importer\People::resolve( 'A', [ [ 'name' => 'a' ], [ 'name' => 'A' ] ] ), 'Multiple profiles', 'Ambiguous people cannot overwrite links' );
     unset( $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'] );
 } )();

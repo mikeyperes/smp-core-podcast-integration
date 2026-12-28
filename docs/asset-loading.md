@@ -60,3 +60,7 @@ After, either continuity switch off: the existing feature-usage boundary remains
 The player script contains no fetch, swap, head or asset synchronization. Base Tools alone loads its Turbo/navigation assets. The player runtime guards repeated execution and refreshes delegated controls after each completed navigation.
 
 3.4.1 retains the same asset handles and boundaries. A scoped child-list observer refreshes playback state only when new Listen/Watch elements appear, including late search results.
+
+## Sync / Import
+
+The existing dashboard handles load assets/admin.css and assets/admin.js on the plugin settings screen. Core supplies TaskRunner for direct and AJAX-mounted tabs. Import logic starts only inside Sync / Import. No public asset handles were added. Verify the homepage, a published article, the podcast page and the signed-in settings tab before and after deployment.

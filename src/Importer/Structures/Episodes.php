@@ -1,8 +1,10 @@
 <?php
-/** Match podcast episodes and compare their declared Google Sheet fields. */
+/** Match podcast episodes and compare their declared fields. */
 
-namespace SMP\Podcast\EpisodeSources\Scan;
+namespace SMP\Podcast\Importer\Structures;
 
+use SMP\Podcast\Content\ContentKind;
+use SMP\Podcast\Importer\Fields;
 use SMP\Podcast\Content\EpisodeMetadata;
 use SMP\Podcast\Frontend\EpisodeData;
 use SMP\Podcast\Frontend\VideoSourceResolver;
@@ -10,12 +12,54 @@ use SMP\Podcast\Settings\PodcastSettings;
 
 /** A stable video ID survives a title change. */
 final class Episodes extends Structure {
+    /** Declare the structure and its optional saved source binding. */
+    public function definition(): array {
+        return [ 'id' => 'episodes', 'field' => 'field_68490cabe88f', 'option' => 'episode_google_sheet_posts', 'title' => 'Episode columns', 'columns' => Fields::EPISODES ];
+    }
+
+    /** Classify drafts so scoped queries find them on the next scan. */
+    public function initialMeta(): array {
+        return [ ContentKind::META_KEY => ContentKind::EPISODE ];
+    }
+
+    /** Prefer a stable video or audio identity to a mutable title. */
+    public function identityKey( array $row ): string {
+        $video = VideoSourceResolver::video_id( $row['urls_youtube'] ?? '' );
+        return $video ? 'video:' . $video : ( ! empty( $row['Audio File'] ) ? 'audio:' . $row['Audio File'] : parent::identityKey( $row ) );
+    }
+
+    /** Resolve episode-specific storage, including Core relationships. */
+    public function target( string $field ): string {
+        return match ( $field ) {
+            'Content' => 'post:post_content',
+            'guest' => 'people:profiles',
+            'host' => 'people:hosts',
+            'Tags' => 'terms:post_tag',
+            'Audio File' => 'audio:audio_url',
+            'episode_season' => 'season:' . EpisodeMetadata::TAXONOMY,
+            'episode_summary', 'episode_number', 'episode_duration' => 'meta:' . substr( $field, 8 ),
+            'Citations' => 'meta:citations',
+            default => parent::target( $field ),
+        };
+    }
+
+    /** Check typed fields before the row can be selected. */
+    public function validate( array $row ): string {
+        if ( ! empty( $row['urls_youtube'] ) && ! VideoSourceResolver::video_id( $row['urls_youtube'] ) ) {
+            return 'Check the YouTube link.';
+        }
+        if ( ! empty( $row['episode_season'] ) && ! preg_match( '/^[1-9]\d*$/D', $row['episode_season'] ) ) {
+            return 'Check the season number.';
+        }
+        return parent::validate( $row );
+    }
+
     /** Name this structure in the scan controls. */
     public function label(): string {
         return 'Episodes';
     }
 
-    /** Require the same title cell as the header check. */
+    /** Require the same title cell as the field declaration. */
     public function heading(): string {
         return 'title';
     }
@@ -47,14 +91,11 @@ final class Episodes extends Structure {
         return '' !== $raw ? $raw : ( VideoSourceResolver::resolve( $id )['id'] ?? '' );
     }
 
-    /** Compare related people by display name without treating sheet IDs as local IDs. */
+    /** Compare related people by display name without treating external IDs as local IDs. */
     private function people( int $id, string $key ): string {
         $names = [];
         foreach ( EpisodeData::relationship_ids( $key, $id ) as $person ) {
             $names[] = get_post_field( 'post_title', $person, 'raw' );
-        }
-        if ( ! $names && 'profiles' === $key ) {
-            return EpisodeData::guest_fallback_name( $id );
         }
         return implode( ', ', $names );
     }
@@ -79,6 +120,9 @@ final class Episodes extends Structure {
 
     /** Equate watch links, short links and bare IDs for the same video. */
     protected function comparable( string $column, string $value ): string {
+        if ( in_array( $column, [ 'guest', 'host' ], true ) ) {
+            return $this->name( implode( ', ', array_map( 'trim', preg_split( '/[,|]/', $value ) ) ) );
+        }
         if ( 'urls_youtube' === $column ) {
             return VideoSourceResolver::video_id( $value ) ?: trim( $value );
         }

@@ -118,7 +118,7 @@ final class SettingsTab implements ModuleInterface {
                 . '<template data-smp-pill="ready">' . CoreUi::pill( 'Ready', 'success' ) . '</template>'
                 . '<template data-smp-pill="setup">' . CoreUi::pill( 'Setup needed', 'warning' ) . '</template>';
         }
-        if ( $source instanceof GoogleSheet ) {
+        if ( $source instanceof \SMP\Podcast\Importer\Source ) {
             $main .= ScanPanel::render( $source );
         }
         $advanced = '';

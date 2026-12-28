@@ -1,0 +1,177 @@
+<?php
+/** Map one podcast structure onto read-only WordPress records. */
+
+namespace SMP\Podcast\Importer\Structures;
+
+use SMP\Podcast\Importer\Media;
+use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
+
+/** Keep row identity and field mapping independent for each structure. */
+abstract class Structure {
+    /** Bind this structure to its registered schema and saved field, if any. */
+    abstract public function definition(): array;
+
+    /** Map a declared field to post, taxonomy, metadata or structure-specific storage. */
+    public function target( string $field ): string {
+        return match ( $field ) {
+            $this->heading() => 'post:post_title',
+            'Slug' => 'post:post_name',
+            'Categories' => 'terms:category',
+            'Image Featured' => 'image:',
+            default => 'meta:' . $field,
+        };
+    }
+
+    /** Return the one configured destination for a new record. */
+    public function postType(): string {
+        $types = (array) $this->query()['post_type'];
+        if ( 1 !== count( $types ) ) {
+            throw new AjaxFailure( 'Choose a single destination type first.' );
+        }
+        return reset( $types );
+    }
+
+    /** Add required classification only when creating a record. */
+    public function initialMeta(): array {
+        return [];
+    }
+
+    /** Prefer a provider ID or a stable business key over mutable display text. */
+    public function identityKey( array $row ): string {
+        return $this->keys( $row )[0] ?? '';
+    }
+
+    /** Keep new records private to the editor unless a structure explicitly maps status. */
+    public function status( array $row ): string {
+        return 'draft';
+    }
+
+    /** Label the structure in the selector and progress area. */
+    abstract public function label(): string;
+
+    /** Return the column used as a human-readable row label. */
+    abstract public function heading(): string;
+
+    /** Return the strongest matching key first, followed by safe fallback keys. */
+    abstract public function keys( array $row ): array;
+
+    /** Scope the search to this structure's content. */
+    abstract protected function query(): array;
+
+    /** Collect only the identity fields while indexing the site. */
+    abstract protected function identity( \WP_Post $post ): array;
+
+    /** Resolve one declared field against a matched site record. */
+    abstract protected function field( \WP_Post $post, string $column ): mixed;
+
+    /** Normalize spacing and case for identity only, preserving the original values for display. */
+    protected function name( string $value ): string {
+        $value = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ?? $value );
+        return function_exists( 'mb_strtolower' ) ? mb_strtolower( $value, 'UTF-8' ) : strtolower( $value );
+    }
+
+    /** Never include trashed posts, revisions or auto-drafts in matches. */
+    public function records(): \Generator {
+        $args = $this->query() + [
+            'post_status' => [ 'publish', 'draft', 'private', 'pending', 'future' ],
+            'posts_per_page' => 200, 'orderby' => 'ID', 'order' => 'ASC', 'no_found_rows' => true,
+        ];
+        $page = 1;
+        do {
+            $posts = get_posts( $args + [ 'paged' => $page++ ] );
+            foreach ( $posts as $post ) {
+                yield $post->ID => $this->identity( $post ) + [
+                    '_keys' => (array) get_post_meta( $post->ID, '_smp_import_key', false ),
+                    '_status' => $post->post_status,
+                ];
+            }
+        } while ( count( $posts ) === $args['posts_per_page'] );
+    }
+
+    /** Load details only for a unique match and only for fields present in this record. */
+    public function values( int $id, array $columns ): array {
+        $post = get_post( $id );
+        if ( ! $post ) {
+            throw new AjaxFailure( 'A record changed during the scan. Scan again.' );
+        }
+        $values = [];
+        foreach ( $columns as $column ) {
+            $value = match ( $column ) {
+                'Slug' => $post->post_name,
+                'Image Featured' => Media::original( $id ),
+                'Categories' => $this->terms( $id, 'category' ),
+                default => $this->field( $post, $column ),
+            };
+            $values[ $column ] = is_array( $value ) ? wp_json_encode( $value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) : (string) $value;
+        }
+        return $values;
+    }
+
+    /** Read assigned term names without creating terms or relationships. */
+    protected function terms( int $id, string $taxonomy ): string {
+        $terms = wp_get_object_terms( $id, $taxonomy, [ 'fields' => 'names' ] );
+        if ( is_wp_error( $terms ) ) {
+            throw new AjaxFailure( 'Could not read site terms. Scan again.' );
+        }
+        return implode( ', ', $terms );
+    }
+
+    /** Validate nonempty mapped input without discarding Unicode or long descriptions. */
+    public function validate( array $row ): string {
+        foreach ( $row as $field => $value ) {
+            if ( ! isset( $this->definition()['columns'][ $field ] ) && ! preg_match( '/(^|_)date$/i', $field ) ) {
+                return 'Unexpected field ' . $field . '.';
+            }
+            if ( '' === $value || 'Image Featured' === $field ) {
+                continue;
+            }
+            if ( $field === $this->heading() && strlen( $value ) > 4096 ) {
+                return 'Title or name is too long.';
+            }
+            if ( 'email' === $field && ! filter_var( $value, FILTER_VALIDATE_EMAIL ) ) {
+                return 'Check the email address.';
+            }
+            if ( 'urls_youtube' === $field && preg_match( '/^[\w-]{11}$/D', $value ) ) {
+                continue;
+            }
+            if ( preg_match( '/^(urls?_|Audio File$)/', $field ) && ( ! filter_var( $value, FILTER_VALIDATE_URL )
+                || ! in_array( strtolower( parse_url( $value, PHP_URL_SCHEME ) ), [ 'http', 'https' ], true ) ) ) {
+                return 'Check the link in ' . $field . '.';
+            }
+            if ( preg_match( '/(^|_)date$/i', $field ) && ( \DateTimeImmutable::createFromFormat( '!Y-m-d', $value ) ?: null )?->format( 'Y-m-d' ) !== $value ) {
+                return 'Check the date in ' . $field . '.';
+            }
+        }
+        return '';
+    }
+
+    /** Ignore line-ending differences and the order of assigned taxonomy terms. */
+    protected function comparable( string $column, string $value ): string {
+        $value = trim( str_replace( [ "\r\n", "\r" ], "\n", $value ) );
+        if ( in_array( $column, [ 'Categories', 'Tags' ], true ) ) {
+            $names = array_map( 'trim', preg_split( '/[,|]/', $value ) );
+            sort( $names, SORT_STRING );
+            return implode( ', ', $names );
+        }
+        return $value;
+    }
+
+    /** Compare every mapped cell, skipping empty incoming values, and keep both original values. */
+    public function differences( array $site, array $incoming ): array {
+        $changes = [];
+        foreach ( $incoming as $column => $value ) {
+            // Summary: blank cells never erase an editor's work.
+            // Issue: the dry run counted absent audio as an instruction to clear it.
+            // Solution: omit empty input before comparison and use only these changes for updates.
+            // Test: scan-episodes.php covers empty audio on a renamed episode.
+            if ( '' === trim( $value ) ) {
+                continue;
+            }
+            $current = (string) ( $site[ $column ] ?? '' );
+            if ( $this->comparable( $column, $current ) !== $this->comparable( $column, $value ) ) {
+                $changes[] = [ 'field' => $column, 'site' => $current, 'source' => $value ];
+            }
+        }
+        return $changes;
+    }
+}

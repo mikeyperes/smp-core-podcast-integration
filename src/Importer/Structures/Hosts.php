@@ -1,13 +1,39 @@
 <?php
 /** Match people and compare profile data independently of episodes. */
 
-namespace SMP\Podcast\EpisodeSources\Scan;
+namespace SMP\Podcast\Importer\Structures;
 
+use SMP\Podcast\Importer\Fields;
 use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 use SMP\Podcast\Frontend\EpisodeData;
 
 /** Use the configured podcast profile types, never an unrelated guest post type. */
 final class Hosts extends Structure {
+    /** Keep the required name field separate from the professional title. */
+    public function definition(): array {
+        return [ 'id' => 'guests', 'field' => 'field_68490cabe879f', 'option' => 'profiles_google_sheet_profiles', 'title' => 'Host columns', 'columns' => Fields::GUESTS ];
+    }
+
+    /** Prefer stable profile identifiers when available. */
+    public function identityKey( array $row ): string {
+        foreach ( [ 'google_knowledge_graph_id', 'email', 'Slug' ] as $key ) {
+            if ( ! empty( $row[ $key ] ) ) {
+                return $key . ':' . $this->name( $row[ $key ] );
+            }
+        }
+        return parent::identityKey( $row );
+    }
+
+    /** Translate profile fields into their WordPress destinations. */
+    public function target( string $field ): string {
+        return match ( $field ) {
+            'Biography' => 'post:post_content',
+            'Biography Short' => 'post:post_excerpt',
+            'Title_custom_field' => 'meta:title',
+            default => parent::target( $field ),
+        };
+    }
+
     /** Name this structure in the scan controls. */
     public function label(): string {
         return 'Hosts / guests';

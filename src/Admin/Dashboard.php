@@ -65,6 +65,8 @@ final class Dashboard implements ModuleInterface {
         // handlers once in the page footer, regardless of the initial tab.
         Form::enqueue();
         Renderer::standalone();
+        // The settings panel can be mounted by AJAX after the dashboard initially loads.
+        add_action( 'admin_footer', [ \Hexa\PluginCore\WpAdminComponents\TaskRunner::class, 'render_assets' ], 5 );
 
         wp_enqueue_style(
             'smp-podcast-admin',
