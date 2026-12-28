@@ -24,12 +24,13 @@
         return group.closest('[data-smp-source]').querySelector('[data-smp-pill="' + state + '"]').content.cloneNode(true);
     }
 
-    // Only the Episodes result controls source readiness.
+    // A readable saved sheet is sufficient. Surface any other failure beside its own link.
     function showReadiness(group, reason, hideReason = false) {
-        if (group.dataset.smpSheet !== 'episodes') return;
+        group.dataset.readable = reason ? 'no' : 'yes';
         const form = group.closest('.smp-settings');
-        form.querySelector('[data-smp-readiness]').replaceChildren(sheetPill(group, reason ? 'setup' : 'ready'));
-        form.querySelector('[data-smp-reason]').textContent = hideReason ? '' : (reason || '');
+        const ready = group.closest('[data-smp-source]').querySelector('[data-readable="yes"]');
+        form.querySelector('[data-smp-readiness]').replaceChildren(sheetPill(group, ready ? 'ready' : 'setup'));
+        form.querySelector('[data-smp-reason]').textContent = ready || hideReason ? '' : (reason || '');
     }
 
     // Keep each icon and its accessible name in sync, including before a response.
@@ -86,7 +87,7 @@
             group.querySelector('[data-smp-count]').textContent = '';
             group.querySelector('[data-smp-check-status]').textContent = error instanceof TypeError || error instanceof SyntaxError
                 ? 'Could not check the sheet. Try again.' : error.message;
-            showReadiness(group, 'Check the episodes sheet.', true);
+            showReadiness(group, 'Check the sheet.', true);
         } finally {
             if (sheetRequests.get(group) === pending) resetSheetButton(group);
         }
@@ -130,14 +131,14 @@
         for (const row of group.querySelectorAll('.smp-column')) markColumn(row, 'Unchecked');
         if (!link) {
             resetSheetButton(group, true);
-            showReadiness(group, 'Add the episodes sheet link.');
+            showReadiness(group, 'Add the sheet link.');
             return;
         }
         group.querySelector('details').open = true;
         const button = group.querySelector('[data-smp-check-sheet]');
         buttonStart(button, button.dataset.workingLabel);
         if (!window.HexaWpCoreDynamicButton) button.querySelector('.hpc-dynamic-button-label').textContent = button.dataset.workingLabel;
-        showReadiness(group, 'Checking episodes sheet…', true);
+        showReadiness(group, 'Checking sheet…', true);
         pending.timer = setTimeout(checkSheet, mode === 'edit' ? 250 : 0, group, pending, mode !== 'load');
     }
 
@@ -177,6 +178,9 @@
         if (row.reason && row.reason !== problem) heading.append(scanText('span', row.reason, 'smp-scan-issue'));
         if (changed) heading.append(scanText('span', row.changes.length + (row.changes.length === 1 ? ' field' : ' fields')));
         if (row.publication && !['problems', 'failed'].includes(row.status)) heading.append(scanText('span', row.publication));
+        for (const link of row.links || []) {
+            heading.append(scanText('span', link.label, 'smp-link-note' + (link.warning ? ' smp-scan-issue' : '')));
+        }
         item.append(heading);
         for (const change of row.changes) item.append(scanDifference(change));
         return item;
@@ -185,18 +189,42 @@
     const runners = new WeakMap();
     const importAction = 'smp_core_podcast_integration_import';
 
-    // Preserve source identity independently of the labels of the current form.
-    function attribution(target, source, prefix = '') {
-        target.replaceChildren(scanText('strong', source.provider + ' · ' + source.structure));
-        const line = scanText('div', prefix);
-        if (/^https?:\/\//i.test(source.link)) {
-            const link = scanText('a', source.title);
-            link.href = source.link;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            line.append(link);
-        } else line.append(scanText('span', source.title));
-        target.append(line);
+    // Use the Core-rendered templates for both active results and saved history.
+    function component(panel, name) {
+        return panel.querySelector('[data-smp-' + name + ']').content.firstElementChild.cloneNode(true);
+    }
+
+    // Display trusted workbook URLs as Core external links, with plain text for other providers.
+    function sheetTitle(panel, source) {
+        if (!/^https?:\/\//i.test(source.link)) return scanText('span', source.title);
+        const link = component(panel, 'external');
+        link.href = source.link;
+        link.textContent = source.title;
+        return link;
+    }
+
+    // Keep source errors distinct from individual problem rows.
+    function counts(panel, target, section) {
+        const problem = section.problem || section.source.problem;
+        const totals = problem ? {problems: 1} : section.totals || {};
+        for (const [status, count] of Object.entries(totals)) {
+            if (!count) continue;
+            const pill = component(panel, 'badge="' + status + '"');
+            pill.textContent = problem || count + ' ' + (status === 'problems' && count === 1 ? 'problem' : status);
+            target.append(pill);
+        }
+    }
+
+    // Render one heading per registered structure, in the order returned by the server.
+    function attribution(panel, sections) {
+        const box = panel.querySelector('[data-smp-attribution]');
+        box.replaceChildren();
+        for (const section of Object.values(sections)) {
+            const line = scanText('div', '', 'smp-scan-heading');
+            line.append(scanText('strong', section.source.structure), sheetTitle(panel, section.source));
+            counts(panel, line, section);
+            box.append(line);
+        }
     }
 
     // Only the active step has clickable controls.
@@ -204,66 +232,109 @@
         for (const block of panel.querySelectorAll('[data-smp-actions]')) block.hidden = !steps.includes(block.dataset.smpActions);
     }
 
-    // Keep live feedback accessible and clear stale errors on recovery.
-    function importStatus(panel, text, error = false) {
+    // Leave no idle status line or empty grid space.
+    function importStatus(panel, text = '', error = false) {
         const status = panel.querySelector('[data-smp-scan-status]');
+        status.hidden = !text;
         status.textContent = text;
         status.classList.toggle('smp-scan-issue', error);
     }
 
-    // Display only nonzero counts except for an empty source.
-    function totalsLine(totals) {
-        return Object.entries(totals).filter(([, count]) => count).map(([key, count]) => count + ' ' + key).join(' · ') || 'No rows';
+    // Keep selection reasons visible on the rows pulled in by another record.
+    function selectableRow(panel, id, row) {
+        const item = scanRow(panel, row);
+        if (['new', 'changed'].includes(row.status)) {
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.dataset.smpPick = id + ':' + row.row;
+            checkbox.setAttribute('aria-label', 'Select ' + row.label);
+            const reason = scanText('span', '', 'smp-link-note');
+            reason.dataset.smpRequired = '';
+            item.querySelector('.smp-scan-line').prepend(checkbox);
+            item.querySelector('.smp-scan-line').append(reason);
+        }
+        return item;
     }
 
-    // Attach the persisted source to the report even after the saved provider changes.
+    // Reuse the same open section for selection, review, completion and history.
+    function sectionView(panel, id, section, phase) {
+        const fold = component(panel, 'section');
+        fold.dataset.smpSectionId = id;
+        fold.querySelector('.hpc-detail-card-title').textContent = section.source.structure;
+        counts(panel, fold.querySelector('[data-smp-counts]'), section);
+        const body = fold.querySelector('.hpc-detail-card-body');
+        if (phase === 'finished' && section.source.title) {
+            const origin = scanText('div', 'Imported from ');
+            origin.append(sheetTitle(panel, section.source));
+            body.append(origin);
+        }
+        if (section.problem) return fold;
+        if (phase === 'scan') {
+            const tools = component(panel, 'toolbar');
+            for (const kind of ['new', 'changed']) {
+                tools.querySelector('[data-smp-import="' + kind + '"]').disabled = !section.totals[kind];
+            }
+            body.append(tools);
+        }
+        const quiet = [];
+        for (const row of section.rows) {
+            if (row.status === 'unchanged' && !row.links?.some(link => link.warning)) quiet.push(row);
+            else body.append(phase === 'scan' ? selectableRow(panel, id, row) : scanRow(panel, row));
+        }
+        if (quiet.length) {
+            const details = component(panel, 'fold');
+            details.querySelector('summary').textContent = quiet.length + ' unchanged';
+            const list = details.querySelector('.hpc-inline-details-body');
+            for (const row of quiet) list.append(scanRow(panel, row));
+            body.append(details);
+        }
+        return fold;
+    }
+
+    // Show exactly the source and results from the completed run after reload.
     function history(panel, last) {
         const box = panel.querySelector('[data-smp-history]');
+        box.hidden = !last?.done;
         box.replaceChildren();
-        box.hidden = !last?.rows;
         if (box.hidden) return;
-        const details = scanText('details', '');
-        details.append(scanText('summary', (last.done ? 'Last import · ' : 'In progress · ') + totalsLine(last.totals)));
-        const source = scanText('div', '');
-        attribution(source, last.source, last.done ? 'Imported from ' : 'Importing from ');
-        details.append(source);
-        for (const row of last.rows) details.append(scanRow(panel, row));
-        box.append(details);
+        const fold = component(panel, 'section');
+        fold.open = false;
+        fold.querySelector('.hpc-detail-card-title').textContent = 'Last import';
+        for (const [id, section] of Object.entries(last.sections)) {
+            fold.querySelector('.hpc-detail-card-body').append(sectionView(panel, id, section, 'finished'));
+        }
+        box.append(fold);
     }
 
-    // Create a fresh context on structure changes so late responses cannot overwrite another selection.
+    // A changed or unsaved link invalidates the whole preview. An empty saved link is allowed.
     async function resetScan(panel) {
         const source = panel.closest('[data-smp-source]');
-        const sheet = panel.querySelector('[data-smp-structure]').value;
-        const group = source.querySelector('[data-smp-sheet="' + sheet + '"]');
-        const input = group?.querySelector('input[type="text"], input[type="url"]');
+        const inputs = source.querySelectorAll('[data-smp-sheet] input:is([type="text"], [type="url"])');
         const ready = !source.disabled && panel.dataset.savedSource === source.dataset.smpSource
-            && (!input || (input.value.trim() && input.value.trim() === input.defaultValue.trim()));
-        const state = { sheet, provider: source.dataset.smpSource, picked: new Set() };
+            && Array.from(inputs).every(input => input.value.trim() === input.defaultValue.trim());
+        const state = {provider: source.dataset.smpSource, picked: new Set()};
         scans.set(panel, state);
         importActions(panel, 'scan');
         const button = panel.querySelector('[data-smp-import="scan"]');
         button.disabled = true;
         panel.querySelector('[data-smp-attribution]').replaceChildren();
-        for (const block of panel.querySelectorAll('[data-smp-totals], [data-smp-rows], [data-smp-history]')) {
+        for (const block of panel.querySelectorAll('[data-smp-rows], [data-smp-history]')) {
             block.replaceChildren();
             block.hidden = true;
         }
         panel.querySelector('[data-hpc-runner-progress]').hidden = true;
-        panel.classList.remove('is-scanning');
-        importStatus(panel, ready ? 'Reading source…' : 'Save this source and link first.');
+        importStatus(panel, ready ? '' : 'Save the source and links first.');
         if (!ready) return;
         try {
             if (!runners.has(panel)) runners.set(panel, window.HexaWpCoreTaskRunner.create(panel, window.smpPodcastAdmin));
-            const overview = await runners.get(panel).post(importAction, {phase: 'overview', sheet, provider: state.provider});
+            const overview = await runners.get(panel).post(importAction, {phase: 'overview', provider: state.provider});
             if (scans.get(panel) !== state) return;
-            state.source = overview.source;
-            attribution(panel.querySelector('[data-smp-attribution]'), overview.source);
+            state.sources = overview.sections;
+            attribution(panel, state.sources);
             history(panel, overview.last);
-            importStatus(panel, 'Ready to scan');
-            if (overview.last?.rows && !overview.last.done) {
+            if (overview.last?.sections && !overview.last.done) {
                 state.run = overview.last;
-                importActions(panel, 'resume', 'scan');
+                importActions(panel, 'resume');
                 importStatus(panel, 'Interrupted · ' + state.run.processed + ' of ' + state.run.total);
             }
         } catch (error) {
@@ -273,104 +344,117 @@
         }
     }
 
-    // Keep the selection count synchronized with checkboxes and bulk controls.
+    // Recompute prerequisites on every edit so shared and explicitly selected rows survive Clear.
     function updatePicked(panel, state) {
+        const selected = new Set(state.picked);
+        const reasons = new Map();
+        for (const key of selected) {
+            const row = state.index.get(key);
+            for (const link of row.links || []) {
+                if (!link.requires) continue;
+                selected.add(link.requires);
+                if (!reasons.has(link.requires)) reasons.set(link.requires, new Set());
+                reasons.get(link.requires).add(row.label);
+            }
+        }
         const review = panel.querySelector('[data-smp-import="review"]');
-        review.disabled = !state.picked.size;
-        for (const input of panel.querySelectorAll('[data-smp-pick]')) input.checked = state.picked.has(Number(input.dataset.smpPick));
-        importStatus(panel, state.picked.size + ' selected');
+        review.disabled = !selected.size;
+        review.querySelector('.hpc-dynamic-button-label').textContent = 'Review import (' + selected.size + ')';
+        for (const input of panel.querySelectorAll('[data-smp-pick]')) {
+            const key = input.dataset.smpPick;
+            input.checked = selected.has(key);
+            input.disabled = reasons.has(key);
+            input.parentElement.querySelector('[data-smp-required]').textContent = reasons.has(key)
+                ? 'Required by ' + [...reasons.get(key)].join(', ') : '';
+        }
     }
 
-    // A review is rendered from the server ticket, never from browser-edited fields.
+    // Use server-issued rows and the registered labels for the complete review.
     function renderImport(panel, state, data, phase) {
         const rows = panel.querySelector('[data-smp-rows]');
-        const totals = panel.querySelector('[data-smp-totals]');
-        const pick = phase === 'scan';
-        const finished = phase === 'finished';
         rows.replaceChildren();
-        rows.hidden = !data.rows.length;
-        totals.hidden = false;
-        totals.textContent = data.totals ? totalsLine(data.totals) : data.rows.length + ' selected';
-        attribution(panel.querySelector('[data-smp-attribution]'), data.source, finished ? 'Imported from ' : '');
-        for (const row of data.rows) {
-            const item = scanRow(panel, row, data.problem);
-            if (pick && ['new', 'changed'].includes(row.status)) {
-                const checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.dataset.smpPick = row.row;
-                checkbox.setAttribute('aria-label', 'Select row ' + row.row + ' ' + row.label);
-                // Summary: keep selection inside the record heading.
-                // Issue: a second text line repeated the row label and split the control from the row.
-                // Solution: retain the full accessible name and stop a checkbox click toggling details.
-                checkbox.addEventListener('click', event => event.stopPropagation());
-                item.querySelector('.smp-scan-line').prepend(checkbox);
+        rows.hidden = false;
+        importStatus(panel);
+        if (phase === 'scan') {
+            attribution(panel, data.sections);
+            state.index = new Map();
+            for (const [id, section] of Object.entries(data.sections)) {
+                for (const row of section.rows) state.index.set(id + ':' + row.row, row);
             }
-            rows.append(item);
-        }
-        if (finished) {
-            history(panel, null);
-            importActions(panel, 'scan');
-            importStatus(panel, data.totals.failed ? 'Finished with failed rows' : 'Import finished', !!data.totals.failed);
-        } else if (!pick) {
-            importActions(panel, 'review');
-            importStatus(panel, 'Review these rows before importing.');
-        } else if (data.totals.new || data.totals.changed) {
-            importActions(panel, 'scan', 'pick');
-            for (const kind of ['new', 'changed']) panel.querySelector('[data-smp-import="' + kind + '"]').disabled = !data.totals[kind];
-            updatePicked(panel, state);
+        } else if (phase === 'review') {
+            const labels = Object.values(data.sections).map(part => part.source.structure);
+            if (labels.length > 1) rows.append(scanText('div', labels[0] + ' are imported first, then ' + labels.slice(1).join(', then ').toLowerCase() + '.'));
         } else {
-            importActions(panel, 'scan');
-            importStatus(panel, data.problem || (data.totals.problems ? 'Check problem rows.' : data.rows.length ? 'Up to date' : 'No rows found'), !!data.totals.problems);
+            panel.querySelector('[data-smp-history]').hidden = true;
+            attribution(panel, data.sections);
         }
+        for (const [id, section] of Object.entries(data.sections)) rows.append(sectionView(panel, id, section, phase));
+        if (phase === 'scan') {
+            importActions(panel, 'scan', 'pick');
+            updatePicked(panel, state);
+        } else importActions(panel, phase === 'review' ? 'review' : 'scan');
     }
 
-    // Run only a separately confirmed server-side selection, one Core batch at a time.
-    async function runImport(panel, action) {
+    // Advance the server's single ordered scan, naming the actual section before each read.
+    async function readSections(panel, state, runner, payload) {
+        const sources = Object.values(state.sources || {});
+        let result;
+        do {
+            const index = result ? result.index : 0;
+            runner.progress(index, sources.length, 'Reading ' + (sources[index]?.source.structure || 'source') + '…');
+            result = await runner.post('smp_core_podcast_integration_scan_sheet',
+                {...payload, incremental: 1, ticket: result?.token || ''});
+            result.index = index + 1;
+        } while (!result.done && scans.get(panel) === state);
+        return result;
+    }
+
+    // Show per-section progress while Core owns cancellation and checkpoint requests.
+    async function runImport(panel, button) {
         const state = scans.get(panel);
         if (!state || state.busy) return;
-        if (!state.source) return resetScan(panel);
+        const action = button.dataset.smpImport;
         const runner = runners.get(panel);
-        const payload = {sheet: state.sheet, provider: state.provider};
+        const payload = {provider: state.provider};
         const current = () => scans.get(panel) === state && panel.isConnected;
         if (['new', 'changed', 'clear'].includes(action)) {
-            if (action === 'clear') state.picked.clear();
-            else for (const row of state.scan.rows) if (row.status === action) state.picked.add(row.row);
+            const id = button.closest('[data-smp-section-id]').dataset.smpSectionId;
+            for (const row of state.scan.sections[id].rows) {
+                const key = id + ':' + row.row;
+                if (action === 'clear') state.picked.delete(key);
+                else if (row.status === action) state.picked.add(key);
+            }
             return updatePicked(panel, state);
         }
         if (action === 'back') return renderImport(panel, state, state.scan, 'scan');
-        const select = panel.querySelector('[data-smp-structure]');
-        state.busy = select.disabled = true;
+        state.busy = true;
         importActions(panel);
-        const progress = panel.querySelector('[data-hpc-runner-progress]');
+        importStatus(panel);
+        panel.querySelector('[data-smp-rows]').hidden = true;
         try {
             if (action === 'scan') {
                 state.picked.clear();
                 state.run = null;
-                panel.querySelector('[data-smp-rows]').replaceChildren();
-                panel.querySelector('[data-smp-totals]').hidden = true;
-                attribution(panel.querySelector('[data-smp-attribution]'), state.source);
-                importStatus(panel, 'Scanning…');
-                panel.classList.add('is-scanning');
-                runner.progress(0, 0, state.source.title, state.source.structure);
-                state.scan = await runner.post('smp_core_podcast_integration_scan_sheet', payload);
+                if (state.sources) attribution(panel, state.sources);
+                state.scan = await readSections(panel, state, runner, payload);
                 if (current()) renderImport(panel, state, state.scan, 'scan');
             } else if (action === 'review') {
-                importStatus(panel, 'Preparing review…');
+                runner.progress(0, 0, 'Preparing review…');
                 state.review = await runner.post(importAction, {...payload, phase: 'review', ticket: state.scan.token, rows: [...state.picked].join(',')});
                 if (current()) renderImport(panel, state, state.review, 'review');
-                if (current()) panel.scrollIntoView({block: 'start'});
-            } else if (action === 'confirm' || action === 'resume') {
+            } else {
                 if (action === 'confirm') {
-                    importStatus(panel, 'Checking for changes…');
+                    runner.progress(0, 0, 'Checking for changes…');
                     state.run = await runner.post(importAction, {...payload, phase: 'confirm', ticket: state.review.token});
                 }
                 if (!current()) return;
                 runner.begin();
-                importStatus(panel, 'Importing…');
                 const progressStep = result => {
                     if (!current()) return runner.cancel();
                     state.run = result;
-                    runner.progress(result.processed, result.total, result.source.title, result.source.structure);
+                    if (!result.current) return;
+                    const part = result.sections[result.current];
+                    runner.progress(part.processed, part.total, part.source.structure + ' ' + (part.processed + 1) + ' of ' + part.total);
                 };
                 progressStep(state.run);
                 const result = await runner.loop(importAction, {...payload, phase: 'step', ticket: state.run.token},
@@ -379,34 +463,33 @@
                 if (result.done) renderImport(panel, state, result, 'finished');
                 else {
                     importStatus(panel, 'Paused · ' + state.run.processed + ' of ' + state.run.total);
-                    importActions(panel, 'resume', 'scan');
+                    importActions(panel, 'resume');
                 }
             }
         } catch (error) {
             if (current()) {
-                importActions(panel, 'scan', state.run && !state.run.done ? 'resume' : '');
+                importActions(panel, state.run && !state.run.done ? 'resume' : 'scan');
                 importStatus(panel, error.message, true);
             }
         } finally {
             runner.end();
-            state.busy = select.disabled = false;
-            panel.classList.remove('is-scanning');
-            progress.hidden = true;
+            state.busy = false;
+            if (current()) runner.hideProgress();
         }
     }
 
-    // Source, structure and unsaved field changes invalidate the corresponding selection.
+    // An edited source invalidates both sections together.
     document.addEventListener('change', function (event) {
         const form = event.target.closest('.smp-settings');
         if (!form) return;
         if (event.target.matches('[data-smp-pick]')) {
             const panel = event.target.closest('[data-smp-scan]');
             const state = scans.get(panel);
-            const n = Number(event.target.dataset.smpPick);
-            if (event.target.checked) state.picked.add(n);
-            else state.picked.delete(n);
+            const key = event.target.dataset.smpPick;
+            if (event.target.checked) state.picked.add(key);
+            else state.picked.delete(key);
             updatePicked(panel, state);
-        } else if (event.target.closest('[data-smp-structure], [data-smp-sources]')) {
+        } else if (event.target.closest('[data-smp-sources]')) {
             for (const panel of form.querySelectorAll('[data-smp-scan]')) resetScan(panel);
         }
     });
@@ -415,13 +498,13 @@
     document.addEventListener('input', function (event) {
         const group = event.target.closest('[data-smp-sheet]');
         const panel = group?.closest('[data-smp-source]')?.querySelector('[data-smp-scan]');
-        if (panel && group.dataset.smpSheet === panel.querySelector('[data-smp-structure]').value) resetScan(panel);
+        if (panel) resetScan(panel);
     });
 
     // Core buttons do not submit the enclosing settings form.
     document.addEventListener('click', function (event) {
         const button = event.target.closest('[data-smp-import]');
-        if (button && !button.disabled) runImport(button.closest('[data-smp-scan]'), button.dataset.smpImport);
+        if (button && !button.disabled) runImport(button.closest('[data-smp-scan]'), button);
     });
 
     // Check both saved links once when Core mounts the form, including inactive source panels.

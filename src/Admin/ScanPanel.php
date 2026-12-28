@@ -4,7 +4,7 @@ namespace SMP\Podcast\Admin;
 
 use Hexa\PluginCore\WpAdminComponents\{CoreUi, DynamicButton, TaskRunner};
 use SMP\Podcast\EpisodeSources\Registry;
-use SMP\Podcast\Importer\{Catalog, Source};
+use SMP\Podcast\Importer\Source;
 
 /** The panel is independent of the surrounding settings form's save action. */
 final class ScanPanel {
@@ -16,16 +16,13 @@ final class ScanPanel {
             // Issue: every control previously had equal visual weight.
             // Solution: use Core's secondary class for selection helpers and navigation.
             'class' => in_array( $key, [ 'new', 'changed', 'clear', 'back' ], true ) ? 'hpc-button secondary' : 'hpc-button',
-            'attrs' => [ 'data-smp-import' => $key ], 'disabled' => 'scan' === $key,
+            'attrs' => [ 'data-smp-import' => $key ], 'disabled' => in_array( $key, [ 'scan', 'review' ], true ),
         ] );
     }
 
     /** Provide accessible labels and templates without embedding private source data. */
     public static function render( Source $source ): string {
-        $options = $badges = '';
-        foreach ( Catalog::all() as $id => $structure ) {
-            $options .= '<option value="' . esc_attr( $id ) . '">' . esc_html( $structure->label() ) . '</option>';
-        }
+        $badges = '';
         foreach ( [ 'new' => 'success', 'changed' => 'warning', 'unchanged' => 'neutral', 'problems' => 'danger',
             'created' => 'success', 'updated' => 'success', 'skipped' => 'neutral', 'failed' => 'danger', 'pending' => 'warning' ] as $state => $tone ) {
             $badges .= '<template data-smp-badge="' . $state . '">' . CoreUi::pill( 'problems' === $state ? 'Problem' : ucfirst( $state ), $tone ) . '</template>';
@@ -33,19 +30,22 @@ final class ScanPanel {
         $id = Registry::selected() === $source->id() ? 'smp-sync-import' : 'smp-sync-import-' . $source->id();
         $body = '<section id="' . esc_attr( $id ) . '" class="smp-scan hpc-runner-app" data-smp-scan data-saved-source="'
             . esc_attr( Registry::selected() ) . '" aria-label="Sync / Import">'
-            . '<label><span class="hexa-field-label">Structure</span><select data-smp-structure>' . $options . '</select></label>'
-            . '<div class="smp-scan-heading" data-smp-attribution></div>'
+            . '<div class="smp-scan-provider">' . esc_html( $source->label() ) . '</div>'
+            . '<div data-smp-attribution></div>'
             . '<div data-smp-actions="scan">' . self::button( 'scan', 'Scan' ) . '</div>'
-            . '<div role="status" aria-atomic="true" data-smp-scan-status></div>'
+            . '<div role="status" aria-atomic="true" data-smp-scan-status hidden></div>'
             . TaskRunner::progress( [ 'title' => 'Reading source…', 'stop' => true ] )
-            . '<div data-smp-totals hidden></div>'
-            . '<div data-smp-actions="pick" hidden>' . self::button( 'new', 'Select all new' )
-            . self::button( 'changed', 'Select all changed' ) . self::button( 'clear', 'Clear selection' ) . '</div>'
             . '<div data-smp-rows hidden></div>'
-            . '<div data-smp-actions="pick" hidden>' . self::button( 'review', 'Review selection' ) . '</div>'
-            . '<div data-smp-actions="review" hidden>' . self::button( 'confirm', 'Confirm import' ) . self::button( 'back', 'Back to selection' ) . '</div>'
+            . '<div data-smp-actions="pick" hidden>' . self::button( 'review', 'Review import (0)' ) . '</div>'
+            . '<div data-smp-actions="review" hidden>' . self::button( 'confirm', 'Confirm import' ) . self::button( 'back', 'Back' ) . '</div>'
             . '<div data-smp-actions="resume" hidden>' . self::button( 'resume', 'Resume import' ) . '</div>'
-            . '<div data-smp-history hidden></div>' . $badges . '</section>';
+            . '<div data-smp-history hidden></div>'
+            . '<template data-smp-section>' . CoreUi::detail_card( [ 'open' => true, 'meta_html' => '<span data-smp-counts></span>' ] ) . '</template>'
+            . '<template data-smp-fold>' . CoreUi::inline_details( '', '' ) . '</template>'
+            . '<template data-smp-external>' . CoreUi::external_link( '', '', 'smp-sheet-link' ) . '</template>'
+            . '<template data-smp-toolbar><div class="smp-scan-tools">' . self::button( 'new', 'Select new' )
+            . self::button( 'changed', 'Select changed' ) . self::button( 'clear', 'Clear' ) . '</div></template>'
+            . $badges . '</section>';
         return CoreUi::card( [ 'title' => 'Sync / Import', 'body_html' => $body ] );
     }
 }

@@ -12,7 +12,7 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
 ( static function (): void {
     $list = SheetHeaders::sheet( 'guests' );
     $structure = new $list['scanner']();
-    check( $structure instanceof Hosts && 'Hosts / guests' === $structure->label(), 'Hosts use their own comparison' );
+    check( $structure instanceof Hosts && 'Guests' === $structure->label(), 'Hosts use their own comparison' );
     $site = [
         1 => [ 'name' => 'Lee Smith', 'Biography' => 'Former', 'url_website' => 'https://old.example' ],
         2 => [ 'name' => 'Jo Park', 'Biography' => 'Writer', 'url_website' => 'https://same.example' ],
@@ -45,10 +45,16 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
     $GLOBALS['sheet_cache'] = [];
     $before = [ $GLOBALS['test_options'], $GLOBALS['test_posts'], $GLOBALS['test_post_meta_values'] ];
     $report = Planner::compare( $structure, SheetRecords::map( $structure, SheetHeaders::rows( $GLOBALS['test_options']['option_podcast_profiles_google_sheet_profiles'] ) ), 'fixture', $site, $values );
-    check( 'Missing required column: name' === $report['problem'], 'Title cannot replace the exact required name header' );
-    check( [ 'new' => 0, 'changed' => 0, 'unchanged' => 0, 'problems' => 2 ] === $report['totals'], 'Blocked profiles never appear new or unchanged' );
-    check( 'Title: Lee Smith' === $report['rows'][0]['label'] && [] === $report['rows'][0]['changes'], 'Blocked rows show source context without matching on Title' );
+    check( '' === $report['problem'], 'Title alone supplies the guest name' );
+    check( [ 'new' => 0, 'changed' => 0, 'unchanged' => 1, 'problems' => 1 ] === $report['totals'], 'Title fallback distinguishes ambiguous and unchanged people' );
+    check( 'Lee Smith' === $report['rows'][0]['label'] && [] === $report['rows'][0]['changes'], 'Title fallback labels ambiguous rows without guessing' );
+    $both = SheetRecords::map( $structure, [ 1 => [ 'Title', 'name', 'Title_custom_field' ], 2 => [ 'Other', 'Primary', 'Director' ], 3 => [ 'Fallback', '', '' ] ] );
+    check( [ 'name' => 'Primary', 'Title_custom_field' => 'Director' ] === $both->records[2]->values && '' === $both->records[3]->values['name'], 'Name wins over Title even when the name cell is blank' );
+    check( 'Missing required column: name' === SheetRecords::map( $structure, [ [ 'Title_custom_field' ], [ 'Director' ] ] )->problem, 'Neither name nor Title refuses the guest sheet' );
     check( 1 === $GLOBALS['sheet_fetches'] && [] === $GLOBALS['sheet_cache'] && $before === [ $GLOBALS['test_options'], $GLOBALS['test_posts'], $GLOBALS['test_post_meta_values'] ], 'A scan writes no header cache, settings, posts or metadata' );
+    $GLOBALS['sheet_response']['body'] = "Title,Title_custom_field\nName,Editor";
+    $checked = SheetHeaders::check( new AjaxRequest( [ 'sheet' => 'guests', 'link' => $GLOBALS['test_options']['option_podcast_profiles_google_sheet_profiles'], 'refresh' => '1' ] ) );
+    check( ! $checked['reason'] && ! in_array( 'name', $checked['missing'], true ), 'Header readiness accepts the same alternate name column as import' );
     $duplicates = [ 1 => [ 'name' ], 2 => [ 'Jo Park' ], 3 => [ '  JO   park ' ] ];
     check( 2 === Planner::compare( $structure, SheetRecords::map( $structure, $duplicates ), 'fixture', [], $values )['totals']['problems'], 'Duplicate profile spacing and case are normalized' );
     check( 'post:post_excerpt' === $structure->target( 'Biography Short' ) && 'meta:title' === $structure->target( 'Title_custom_field' ), 'Profile fields write to the same storage used by comparisons' );

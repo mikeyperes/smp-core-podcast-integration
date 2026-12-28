@@ -11,6 +11,26 @@ abstract class Structure {
     /** Bind this structure to its registered schema and saved field, if any. */
     abstract public function definition(): array;
 
+    /** Declare the target structure for each field containing named references. */
+    public function references(): array {
+        return [];
+    }
+
+    /** Accept fallback column names only when the primary heading is absent. */
+    public function aliases(): array {
+        return [];
+    }
+
+    /** Split a list of related records using the same rules for preview and writing. */
+    public function names( string $value ): array {
+        return array_values( array_filter( array_map( 'trim', preg_split( '/[,|]/', $value ) ), 'strlen' ) );
+    }
+
+    /** Identify a named reference using this structure's own display field. */
+    public function referenceKey( string $name ): string {
+        return $this->keys( [ $this->heading() => $name ] )[0] ?? '';
+    }
+
     /** Map a declared field to post, taxonomy, metadata or structure-specific storage. */
     public function target( string $field ): string {
         return match ( $field ) {
@@ -67,7 +87,7 @@ abstract class Structure {
         return 'draft';
     }
 
-    /** Label the structure in the selector and progress area. */
+    /** Label the structure in the report and progress area. */
     abstract public function label(): string;
 
     /** Return the column used as a human-readable row label. */

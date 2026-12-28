@@ -20,6 +20,11 @@ final class Episodes extends Structure {
         return [ 'id' => 'episodes', 'title' => 'Episode columns', 'columns' => Fields::EPISODES ];
     }
 
+    /** Both relationship fields point at the same registered profile structure. */
+    public function references(): array {
+        return [ 'guest' => 'guests', 'host' => 'guests' ];
+    }
+
     /** Classify drafts so scoped queries find them on the next scan. */
     public function initialMeta(): array {
         return [ ContentKind::META_KEY => ContentKind::EPISODE ];
@@ -158,7 +163,7 @@ final class Episodes extends Structure {
     /** Equate watch links, short links and bare IDs for the same video. */
     protected function comparable( string $column, string $value ): string {
         if ( in_array( $column, [ 'guest', 'host' ], true ) ) {
-            return $this->name( implode( ', ', array_map( 'trim', preg_split( '/[,|]/', $value ) ) ) );
+            return $this->name( implode( ', ', $this->names( $value ) ) );
         }
         if ( 'urls_youtube' === $column ) {
             return VideoSourceResolver::video_id( $value ) ?: trim( $value );

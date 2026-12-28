@@ -1,6 +1,8 @@
 # Podcast importer
 
-In Settings → Scale My Podcast → Settings → Sync / Import, choose a structure. Check the provider, title and link. Scan, select rows individually or by group, review and confirm. A scan alone cannot create records. Only the selected, saved provider is read.
+In Settings → Scale My Podcast → Settings → Sync / Import, press Scan once. Guests appear before Episodes. A missing or unreadable sheet is identified separately. The other sheet can still be used. Scanning does not write records.
+
+Each episode shows the people already on the site, the people this import can add, and any missing or ambiguous names. Selecting an episode includes required rows and explains why. Review the combined selection, then confirm once. Each row has its own result. If a person fails, the episode still runs. New drafts keep all resolved names. An incomplete list never replaces existing relationships.
 
 ## Add a source
 
@@ -12,13 +14,14 @@ In Settings → Scale My Podcast → Settings → Sync / Import, choose a struct
 
 1. Extend `SMP\Podcast\Importer\Structures\Structure`. Define `definition` with a unique `id` and a `columns` map of field names to required flags. The definition contains only `id`, `title` and `columns`. A provider extension can register a saved setting separately. For Google Sheet, supply its Core link field key and option suffix under the structure ID via `smp_core_podcast_integration_google_sheet_bindings`.
 2. Supply `label`, `heading`, `keys`, `query`, `identity` and `field`. Use `target` for post columns, metadata, taxonomy terms and featured images. For a custom destination, return a new kind and implement `prepareField` and `writeField` on the structure. Throw `FieldWarning` during preparation only for an optional field whose existing value should be kept. See `tests/support/FixtureStructure.php`. Override `identityKey`, `validate`, `comparable`, `initialMeta` or `status` when necessary. A status override must explicitly map and validate a filled status column. The default is draft. Existing status is always retained.
-3. Return the new instance under its ID from `smp_core_podcast_integration_import_structures`. Add a structure suite for round trips, blank input, collisions and updates. Providers consume the definition automatically.
+3. Declare related fields in `references()` as field names mapped to target structure IDs. The engine sorts targets before dependents and rejects cycles. List optional alternative headers in `aliases()` keyed by the canonical heading.
+4. Return the new instance under its ID from `smp_core_podcast_integration_import_structures`. Add a structure suite for round trips, blank input, collisions and updates. Providers consume the definition automatically.
 
 ## Safety and recovery
 
 The engine binds an external ID to the provider, data set and structure. Google exports use `ID` when populated, then the structure's best key. Episodes use video ID, audio URL or normalized title. Hosts use knowledge graph ID, email, slug or normalized name. A source without an immutable ID cannot reliably identify a renamed row if every other identifying field also changes. Supply an immutable ID for those records. Row positions never serve as identity.
 
-Matching prefers saved keys, then video ID and eligible title fallback for episodes, or normalized name for profiles. Blank values never clear a site field. Existing records absent from the input remain intact. The exact `name` column is required for Hosts. `Title` remains a different field. `Audio File` is a required header that can have empty cells.
+Matching prefers saved keys, then video ID and eligible title fallback for episodes, or normalized name for profiles. Blank values never clear a site field. Existing records absent from the input remain intact. Guests use `name`, or `Title` only when the `name` header is absent. A blank `name` cell stays blank. `Title_custom_field` is the job title. `Audio File` is a required header that can have empty cells.
 
 Core checks the dashboard capability and nonce. Review tickets expire after 15 minutes. Confirmation rechecks the source and site. The source title is pinned at scan time. No title fetch is required during a batch. Distinct video IDs can share a title. A title without a strong ID remains ambiguous when repeated. Each Core TaskRunner request processes one row under a connection lock and a two-minute reservation. Run checkpoints expire after 24 hours. After a pause, resume the confirmed snapshot or scan again. Changed site data is refused. Content, terms and metadata are verified within a database transaction. Rollback invalidates affected post, metadata, term, relationship and query caches. A temporary receipt records recoverable field warnings until the row checkpoint is saved. File downloads are separate. A missing profile or rejected image produces a row warning. Correct the source or create the profile and scan again to retry that field. The image limit is 8 MiB and 40 million pixels. CSV exports must be under 4 MiB.
 

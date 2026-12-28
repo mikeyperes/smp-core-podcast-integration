@@ -48,13 +48,8 @@ use SMP\Podcast\EpisodeSources\SheetHeaders;
     $GLOBALS['test_options']['option_podcast_episode_google_sheet_posts'] = $link;
     $GLOBALS['sheet_response'] = [ 'status' => 403 ];
     $request = new AjaxRequest( [ 'sheet' => 'episodes' ] );
-    $blocked = false;
-    try {
-        ImportController::scan( $request );
-    } catch ( AjaxFailure $error ) {
-        $blocked = str_contains( $error->getMessage(), 'sharing' );
-    }
-    check( $blocked, 'Unreadable sheets never enter matching' );
+    $blocked = ImportController::scan( $request )['sections']['episodes'];
+    check( str_contains( $blocked['problem'], 'sharing' ) && [] === $blocked['rows'], 'Unreadable sheets never enter matching' );
     $GLOBALS['test_options']['option_podcast_episode_source'] = 'website';
     $before = $GLOBALS['sheet_fetches'];
     try {

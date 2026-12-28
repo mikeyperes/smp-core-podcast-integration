@@ -249,7 +249,7 @@ function get_field( string $field, mixed $context = null, bool $format = true ):
     return null;
 }
 function get_post( int $post_id ): ?object { return $GLOBALS['test_posts'][ $post_id ] ?? ( $post_id > 0 ? new WP_Post( [ 'ID' => $post_id, 'post_author' => 1, 'post_type' => 'post' ] ) : null ); }
-function get_post_type( int $post_id ): string|false { return $GLOBALS['test_post_types'][ $post_id ] ?? false; }
+function get_post_type( int $post_id ): string|false { return $GLOBALS['test_post_types'][ $post_id ] ?? $GLOBALS['import_posts'][ $post_id ]->post_type ?? false; }
 function metadata_exists( string $meta_type, int $object_id, string $meta_key ): bool {
     return 'post' === $meta_type
         && ( ! empty( $GLOBALS['test_post_meta_keys'][ $object_id ][ $meta_key ] )
@@ -541,6 +541,7 @@ require $root . '/tests/import-source.php';
 require $root . '/tests/import-engine.php';
 require $root . '/tests/import-access.php';
 require $root . '/tests/import-extension.php';
+require $root . '/tests/import-combined.php';
 require $root . '/tests/import-recovery.php';
 require $root . '/tests/import-rollback.php';
 require $root . '/tests/import-title.php';

@@ -18,18 +18,18 @@ final class SheetHeaders {
     }
 
     /** Bind the saved result to both the selected tab and its current column rules. */
-    private static function result_key( string $link, array $columns ): string {
+    private static function result_key( string $link, array $list ): string {
         // Summary: reuse a check only while the same headers and required flags apply.
         // Issue: link-only results counted removed columns as missing for up to an hour.
         // Solution: include the declaration so edits invalidate only the affected sheet.
         // Test: a link-only result cannot report removed columns.
-        return hash( 'sha256', serialize( [ $link, $columns ] ) );
+        return hash( 'sha256', serialize( [ $link, $list['columns'], $list['aliases'] ] ) );
     }
 
     /** Read a short-lived check without storing the URL or sheet data. */
     public static function cached( string $kind, string $link ): ?array {
         $entry = get_transient( 'smp_podcast_sheet_' . $kind );
-        return is_array( $entry ) && ( $entry['key'] ?? '' ) === self::result_key( $link, self::sheet( $kind )['columns'] )
+        return is_array( $entry ) && ( $entry['key'] ?? '' ) === self::result_key( $link, self::sheet( $kind ) )
             ? $entry['result'] : null;
     }
 
@@ -52,11 +52,25 @@ final class SheetHeaders {
             delete_transient( $cache_key );
         }
         $csv = self::fetch( $url, 65536 );
-        $result = self::compare( $list['columns'], null === $csv ? null : self::parse( $csv ) );
+        $result = self::compare( $list['columns'], null === $csv ? null : self::canonical( self::parse( $csv ), $list['aliases'] ) );
         if ( $saved && $link === GoogleSheet::link( $list['option'] ) ) {
-            set_transient( $cache_key, [ 'key' => self::result_key( $link, $list['columns'] ), 'result' => $result ], HOUR_IN_SECONDS );
+            set_transient( $cache_key, [ 'key' => self::result_key( $link, $list ), 'result' => $result ], HOUR_IN_SECONDS );
         }
         return $result;
+    }
+
+    /** Share the same exact, position-preserving fallback between checks and imports. */
+    public static function canonical( array $headers, array $aliases ): array {
+        // Summary: map an alternate heading only when its primary column is absent.
+        // Issue: exported names were refused, while falling back per cell could replace a blank.
+        // Solution: resolve the whole header once, leaving duplicate checks and cell positions intact.
+        // Test: scan-hosts.php covers primary, alternate, both and neither.
+        foreach ( $aliases as $primary => $alternate ) {
+            if ( ! in_array( $primary, $headers, true ) ) {
+                $headers = array_replace( $headers, array_fill_keys( array_keys( $headers, $alternate, true ), $primary ) );
+            }
+        }
+        return $headers;
     }
 
     /** Keep unviewable sheets distinct from a readable first row with no matching names. */

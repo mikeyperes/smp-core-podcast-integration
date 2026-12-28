@@ -6,13 +6,21 @@ use SMP\Podcast\Importer\Structures\Structure;
 
 /** Store a numeric score as tenths while presenting a decimal to the operator. */
 final class FixtureStructure extends Structure {
+    /** Let tests change the dependency direction without changing the engine. */
+    public function __construct( private string $id = 'ratings', private array $targets = [] ) {}
+
+    /** Fixture fields point at whichever structure the test registers. */
+    public function references(): array {
+        return $this->targets;
+    }
+
     /** Declare only portable columns. */
     public function definition(): array {
-        return [ 'id' => 'ratings', 'title' => 'Ratings', 'columns' => [ 'name' => true, 'score' => false ] ];
+        return [ 'id' => $this->id, 'title' => 'Ratings', 'columns' => [ 'name' => true, 'score' => false ] ];
     }
 
     /** Supply a user-facing label. */
-    public function label(): string { return 'Ratings'; }
+    public function label(): string { return ucfirst( $this->id ); }
 
     /** Require a name on every row. */
     public function heading(): string { return 'name'; }

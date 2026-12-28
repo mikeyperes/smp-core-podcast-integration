@@ -1,5 +1,5 @@
 <?php
-/** Translate the exact header row into neutral records, without aliases. */
+/** Translate the exact header row into neutral records, using declared aliases. */
 namespace SMP\Podcast\EpisodeSources;
 
 use SMP\Podcast\Importer\{Dataset, Record};
@@ -14,7 +14,7 @@ final class SheetRecords {
         $headers = null;
         foreach ( $rows as $number => $cells ) {
             if ( null === $headers ) {
-                $headers = $cells;
+                $headers = SheetHeaders::canonical( $cells, $structure->aliases() );
                 $mapped = array_intersect( $headers, array_keys( $columns ) );
                 $missing = array_diff( array_keys( array_filter( $columns ) ), $headers );
                 $duplicates = array_keys( array_filter( array_count_values( $mapped ), static fn( $n ) => $n > 1 ) );
@@ -36,6 +36,9 @@ final class SheetRecords {
                 count( $cells ) === count( $headers ) ? '' : 'Wrong number of columns.',
                 ( $headers[0] ?? '' ) . ': ' . ( $cells[0] ?? '' )
             );
+        }
+        if ( null === $headers ) {
+            $result->problem = 'No header row found.';
         }
         return $result;
     }

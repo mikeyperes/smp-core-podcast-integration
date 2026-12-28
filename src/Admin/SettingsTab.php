@@ -171,6 +171,7 @@ final class SettingsTab implements ModuleInterface {
         $body = '';
         foreach ( $list['columns'] as $name => $required ) {
             $body .= '<li class="smp-column">' . $mark . '<span data-smp-name>' . esc_html( $name ) . '</span>'
+                . ( isset( $list['aliases'][ $name ] ) ? ' or ' . esc_html( $list['aliases'][ $name ] ) : '' )
                 . ( $required && $sheet ? CoreUi::pill( 'Required', 'warning' ) : '' ) . '</li>';
         }
         return CoreUi::collapsible( [

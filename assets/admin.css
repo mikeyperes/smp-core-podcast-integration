@@ -141,7 +141,10 @@
 
 .smp-podcast-dashboard select,
 .smp-podcast-dashboard .hpc-field select {
-    appearance: auto;
+    /* Summary: keep WordPress's background arrow as the sole indicator.
+       Issue: a forced native arrow overlapped it on settings selects.
+       Solution: remove the browser arrow on these scoped controls. */
+    appearance: none;
     background-color: #fff;
     border: 1px solid #8c8f94;
     min-height: 40px;
@@ -171,10 +174,8 @@
 .smp-settings :is(input[type="text"], input[type="url"], input[type="file"], select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; }
 /* Stack scan controls and records. Only the two values of one field share a line. */
 .smp-settings .smp-scan { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); max-width: none; scroll-margin-top: 100px; }
-.smp-scan :is(.smp-scan-heading, [data-smp-totals]:not([hidden]), .smp-scan-line) { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.smp-scan :is(.smp-scan-heading, .smp-scan-line) { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .smp-scan .smp-scan-heading { font-size: 15px; }
-.smp-scan select { min-height: 40px; }
-.smp-scan [data-smp-totals] { background: #f3f6fa; border-radius: 8px; padding: 14px; font-variant-numeric: tabular-nums; }
 .smp-scan .smp-scan-item { border-top: 1px solid var(--smp-line); margin: 0; overflow-wrap: anywhere; }
 .smp-scan .smp-scan-line { padding: 14px 4px; }
 .smp-scan .smp-scan-line > span:nth-of-type(2) { flex: 1 1 14rem; }
@@ -433,7 +434,24 @@
 /* Keep each import action and each field comparison on its own line. */
 .smp-scan [hidden] { display: none !important; }
 .smp-scan [data-smp-actions]:not([hidden]), .smp-scan [data-smp-attribution], .smp-scan [data-smp-history] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
-.smp-scan [data-smp-actions] button { width: 100%; justify-content: center; }
+/* Summary: let Core size the controls.
+   Issue: the settings grid stretched every action to the card width.
+   Solution: start-align actions, wrapping only the section selection tools. */
+.smp-scan [data-smp-actions]:not([hidden]) { justify-items: start; }
+.smp-scan [data-smp-actions] button { width: auto; max-width: 100%; }
+.smp-scan .smp-scan-tools, .smp-scan [data-smp-counts] { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.smp-scan .smp-scan-tools { margin-bottom: 8px; }
+.smp-scan .smp-scan-tools .hpc-button { font-size: 12px; padding: 6px 9px; min-height: 0; }
+.smp-scan :is([data-smp-rows], .hpc-detail-card-body, .hpc-inline-details-body) { min-width: 0; overflow-wrap: anywhere; }
+.smp-scan [data-smp-rows]:not([hidden]) { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.smp-scan .hpc-detail-card > summary, .smp-scan .hpc-detail-card-side { flex-wrap: wrap; gap: 8px; }
+.smp-scan .hpc-detail-card-side { min-width: 0; max-width: 100%; }
+.smp-scan .hpc-pill, .smp-scan a.smp-sheet-link { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.smp-scan .smp-scan-provider, .smp-scan .smp-link-note { color: var(--hpc-muted); }
+.smp-scan .smp-link-note { flex-basis: 100%; font-size: 13px; }
+.smp-scan .smp-link-note.smp-scan-issue { color: var(--hpc-red); }
+.smp-scan .smp-link-note:empty { display: none; }
+.smp-scan .hpc-inline-details { margin-top: 10px; }
 .smp-scan [data-smp-pick] { margin: 0; flex: none; }
 .smp-scan [data-smp-history] { padding-top: 12px; border-top: 1px solid var(--smp-line); }
 .smp-scan [data-smp-history] summary { cursor: pointer; font-weight: 600; }

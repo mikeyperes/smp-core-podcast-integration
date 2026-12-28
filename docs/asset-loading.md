@@ -18,7 +18,7 @@ After: home retains all four; the episode, profile and category lose home-intera
 
 ### Sync / Import (3.15.0)
 
-The existing dashboard `assets/admin.css` and `assets/admin.js` handle the scanner only inside the settings form. The Google Sheet panel renders Core's progress, button and pill components. Direct and AJAX tab visits use the same initializer. There is no new front-end asset. Check the homepage, an article, the podcast page and Settings before and after updating. Only Settings should include the dashboard assets.
+The existing dashboard `assets/admin.css` and `assets/admin.js` handle the scanner only inside the settings form. The combined scan uses Core cards, detail folds, external links, pills, buttons and task progress. Only the import panel sizes selection controls and wraps the toolbar. Direct and AJAX tab visits use the same initializer. There is no new front-end asset. Check the homepage, an article, the podcast page and Settings before and after updating. Only Settings should include the dashboard assets.
 
 The single-column dashboard in 3.11.1 and 3.11.2 changes only the existing admin stylesheet and Overview markup. Podcast examples use the dashboard stylesheet inside the Shortcodes panel. The asset list stays the same as in 3.11.0.
 

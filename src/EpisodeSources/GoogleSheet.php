@@ -46,14 +46,21 @@ final class GoogleSheet implements MappedSource, ImportSource {
         return '' !== self::link( $name );
     }
 
-    /** Use only the saved episode result for discovery, without contacting Google during init. */
+    /** Use any readable saved data set for discovery, without contacting Google during init. */
     public function unavailable_reason(): ?string {
-        $link = self::link( 'episode_google_sheet_posts' );
-        if ( '' === $link ) {
-            return 'Add the episodes sheet link.';
+        $reason = 'Add a sheet link.';
+        foreach ( $this->column_maps() as $map ) {
+            $link = self::link( $map['option'] );
+            if ( '' === $link ) {
+                continue;
+            }
+            $result = SheetHeaders::cached( $map['id'], $link );
+            if ( $result && ! $result['reason'] ) {
+                return null;
+            }
+            $reason = $result['reason'] ?? 'Check the saved sheet.';
         }
-        $result = SheetHeaders::cached( 'episodes', $link );
-        return $result ? $result['reason'] : 'Check the episodes sheet.';
+        return $reason;
     }
 
     /** Show both links with sharing steps, then the import files under Advanced. */
@@ -81,7 +88,7 @@ final class GoogleSheet implements MappedSource, ImportSource {
             $info = $structure->definition();
             $info += $bindings[ $info['id'] ] ?? [];
             if ( isset( $info['field'], $info['option'] ) ) {
-                $maps[ $info['field'] ] = $info + [ 'scanner' => get_class( $structure ) ];
+                $maps[ $info['field'] ] = $info + [ 'scanner' => get_class( $structure ), 'aliases' => $structure->aliases() ];
             }
         }
         return $maps;

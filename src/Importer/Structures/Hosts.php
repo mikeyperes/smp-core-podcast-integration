@@ -45,10 +45,15 @@ final class Hosts extends Structure {
 
     /** Name this structure in the scan controls. */
     public function label(): string {
-        return 'Hosts / guests';
+        return 'Guests';
     }
 
-    /** The exact name header remains required, even when Title is present. */
+    /** Keep the job title independent from the exported display name. */
+    public function aliases(): array {
+        return [ 'name' => 'Title' ];
+    }
+
+    /** Use one canonical field for matching and writing. */
     public function heading(): string {
         return 'name';
     }

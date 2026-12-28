@@ -43,7 +43,14 @@ final class Writer {
                 try {
                     $other[ $target ] = $structure->prepareField( $target, $value );
                 } catch ( FieldWarning $error ) {
-                    $warnings[ $field ] = $error->getMessage();
+                    // Summary: keep the verified subset on a new record when one link fails.
+                    // Issue: one missing target discarded all valid links in the same list.
+                    // Solution: a draft has no prior values to protect, but updates keep the entire existing field.
+                    // Test: import-combined.php checks mixed valid and missing links.
+                    $warnings[ $field ] = $error->getMessage() . ( $id ? ' Existing links kept.' : '' );
+                    if ( ! $id && $error->resolved ) {
+                        $other[ $target ] = $error->resolved;
+                    }
                     unset( $fields[ $field ] );
                 }
             }

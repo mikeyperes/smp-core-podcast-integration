@@ -70,6 +70,16 @@ function get_post_status( int $id ): string {
     return get_post( $id )->post_status;
 }
 
+/** Read unfiltered fixture titles when verifying a stored relationship. */
+function get_post_field( string $field, int $id, string $context = 'display' ): mixed {
+    return get_post( $id )->$field ?? '';
+}
+
+/** Fixture metadata is already hydrated. */
+function maybe_unserialize( mixed $value ): mixed {
+    return $value;
+}
+
 /** Fixture records have no persistent object cache. */
 function clean_post_cache( int $id ): void {}
 
