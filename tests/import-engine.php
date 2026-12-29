@@ -42,8 +42,13 @@ use SMP\Podcast\Settings\ImportSettings;
     check( ! $first['done'] && 1 === $first['processed'] && 1 === count( $GLOBALS['import_posts'] ), 'First request writes one draft and checkpoints' );
     check( 'draft' === get_post_status( 91000 ) && $first['finished']['row']['record']['preview'], 'Draft creates an unpublished record' );
     ImportSettings::save( 'publish' );
-    delete_transient( 'smp_podcast_import_active' );
+    wp_cache_flush();
+    $GLOBALS['test_options'] = unserialize( serialize( $GLOBALS['test_options'] ) );
     $engine = new Engine( $source, new Hosts() );
+    $resumed = $engine->overview()['last'];
+    check( $resumed['rows'][0]['status'] === 'created' && $resumed['rows'][1]['status'] === 'pending'
+        && ! isset( $resumed['recoveryError'] ) && ! isset( $resumed['recovery'] ) && $resumed['token'] === $ticket,
+        'Full cache flush preserves completed and pending rows and the same Resume ticket' );
     check( 'publish' === $engine->overview()['last']['rows'][1]['publication'], 'Paused new row reflects the current choice' );
     check( 1 === $engine->overview()['last']['processed'], 'Interrupted state survives a new request' );
     $result = $engine->step( $ticket );
@@ -53,6 +58,9 @@ use SMP\Podcast\Settings\ImportSettings;
     ImportSettings::save( 'draft' );
     check( $result['done'] && 2 === $result['totals']['created'] && 2 === count( $GLOBALS['import_posts'] ), 'Resume completes remaining records only' );
     check( str_contains( $result['rows'][1]['reason'], 'Image skipped' ) && 'Beta' === get_post( 91001 )->post_title, 'Invalid image leaves the other fields written and reports the warning' );
+    wp_cache_flush();
+    $store = ( new ReflectionProperty( $engine, 'store' ) )->getValue( $engine );
+    check( ! $store->read( 'items_' . $ticket ), 'The completed import releases its private pending items' );
     check( $engine->overview()['last'] === $result && $engine->step( $ticket ) === $result, 'Last report survives reload and duplicate completion' );
     import_rejects( static fn() => $engine->confirm( $ticket ), 'expired', 'Confirmation cannot be replayed' );
     unset( $source->rows['second']['Image Featured'] );
@@ -111,7 +119,14 @@ use SMP\Podcast\Settings\ImportSettings;
     $source->rows = [];
     $empty = $engine->scan();
     check( [] === $empty['rows'] && 4 === count( $GLOBALS['import_posts'] ), 'Empty source leaves existing records intact' );
-    $GLOBALS['sheet_cache'] = [];
+    wp_cache_flush();
+    foreach ( $GLOBALS['test_options'] as $key => $state ) {
+        if ( str_starts_with( $key, 'smp_import_' ) ) {
+            $GLOBALS['test_options'][ $key ]['expires'] = time() - 1;
+            \SMP\Podcast\Importer\RunStore::expire( $key );
+            check( ! isset( $GLOBALS['test_options'][ $key ] ), 'Plugin expiry removes abandoned state' );
+        }
+    }
     import_rejects( static fn() => $engine->step( $ticket ), 'expired', 'Aged-out checkpoints cannot authorize writes' );
     foreach ( array_keys( $GLOBALS['import_posts'] ) as $id ) {
         unset( $GLOBALS['test_posts'][ $id ], $GLOBALS['test_post_meta_rows'][ $id ], $GLOBALS['test_post_meta_values'][ $id ] );

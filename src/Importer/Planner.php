@@ -47,6 +47,9 @@ final class Planner {
             if ( isset( $requests[ $n ] ) ) {
                 $record->applyImage( $answers[ $requests[ $n ] ] ?? [ 'warning' => 'Image selection changed. Scan again.' ] );
             }
+            // Keep the verification digest on the private record, outside the browser response.
+            $choice = $record->imageChoice;
+            unset( $choice['digest'] );
             $changes = [];
             $state = $reason ? 'problems' : 'new';
             if ( ! $reason && $id ) {
@@ -69,7 +72,7 @@ final class Planner {
                 'row' => $n, 'label' => $label ?: $record->context, 'status' => $state,
                 'reason' => $reason, 'changes' => $changes, 'id' => $id, 'key' => $match['key'] ?? '',
                 'publication' => $id ? $match['status'] : $structure->status( $record->values ),
-            ] + ( $record->imageChoice ? [ 'imageChoice' => $record->imageChoice ] : [] );
+            ] + ( $choice ? [ 'imageChoice' => $choice ] : [] );
         }
         return [ 'totals' => $totals, 'rows' => $rows, 'problem' => $data->problem ];
     }

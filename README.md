@@ -16,8 +16,15 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### 3.21.0
+
+- **Sync / Import** previews the final thumbnail and dimensions, prefers Open Graph, optionally uses the YouTube Data API through Core, then falls back to public oEmbed. It checks both margins before removing black bars. [Import details](docs/importer.md)
+- **Resume** keeps confirmed rows and reports in non-autoloaded, expiring WordPress options across cache flushes. A completed import releases its private pending items.
+- **Seasons & Schema** can point a show to a dedicated published page. The default remains the homepage. For video-only imports, enter a measured duration in the episode_duration column as MM:SS or HH:MM:SS. A dedicated page uses it for episode markup if measured seconds are unavailable.
+
+
 ### YouTube featured image
-- **Does** Fill an empty source and record image from the video page’s og:image, with a YouTube oEmbed fallback, or choose Always. Test shows the provider, URL, photo, dimensions and file type without importing.
+- **Does** Fill an empty source and record image from the video page’s og:image, with optional official thumbnails and a YouTube oEmbed fallback, or choose Always. Test shows the provider, URL, photo, dimensions and file type without importing.
 - **Switch** Settings → Scale My Podcast → Settings → Sync / Import → YouTube featured image. Off until enabled.
 - **Code** [Page image](src/Importer/VideoImage.php), [settings](src/Settings/ImportSettings.php).
 
@@ -323,6 +330,8 @@ php tests/run.php
 php tests/content-kind-migration.php
 node tests/browser-player-runtime.mjs
 ```
+
+Run the browser test with modern Node and Chrome in the same server test environment with loopback access. On a managed host, use `hexa-run <server> -- node <live-plugin-path>/tests/browser-player-runtime.mjs`. The site account can bind a local socket yet refuse its own HTTP requests. The preflight checks that socket before launching Chrome. No live pages or server changes are required.
 
 On an authenticated WordPress installation, use **Tools > Hexa Integration Tests** and filter to `smp-core-podcast-integration`.
 

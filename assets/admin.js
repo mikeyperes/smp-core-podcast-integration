@@ -241,7 +241,9 @@
             if (asset.edit) line.append(resultLink(panel, asset.edit, 'Media library'));
             if (asset.url) line.append(resultLink(panel, asset.url));
             if (asset.page) line.append(scanText('span', 'Source'), resultLink(panel, asset.page));
-            if (asset.source) line.append(scanText('span', asset.provider || (asset.page ? 'og:image' : 'Source')), resultLink(panel, asset.source));
+            const label = asset.provider || (asset.page ? 'og:image' : (asset.source ? 'Source image' : 'Site image'));
+            line.append(scanText('span', label + imageSize(asset)));
+            if (asset.source) line.append(resultLink(panel, asset.source));
             for (const size of asset.sizes || []) {
                 line.append(scanText('strong', size.name + ' · ' + size.width + ' × ' + size.height), resultLink(panel, size.url));
             }
@@ -289,16 +291,32 @@
         }
         item.append(heading);
         if (finished) item.append(rowDetails(panel, row));
-        if (!finished && row.imageChoice) {
+        if ((!finished || row.status === 'pending') && row.imageChoice) {
             const choice = row.imageChoice;
             const origin = scanText('div', '', 'smp-result');
             if (choice.page) origin.append(resultLink(panel, choice.page));
-            if (choice.url) origin.append(scanText('strong', choice.provider || (choice.page ? 'og:image' : 'Source image')), resultLink(panel, choice.url));
-            else origin.append(scanText('span', choice.warning || (choice.retained ? 'Site image kept' : 'No source image')));
+            if (choice.url) {
+                const source = scanText('strong', (choice.provider || (choice.page ? 'og:image' : 'Source image')) + imageSize(choice));
+                origin.append(source, resultLink(panel, choice.url));
+                // Use the browser's natural dimensions for an external sheet photo without a local attachment.
+                if (!choice.width && !choice.page && /^https?:\/\//i.test(choice.url)) {
+                    const photo = new Image();
+                    photo.referrerPolicy = 'no-referrer';
+                    photo.onload = () => { source.textContent += imageSize({width: photo.naturalWidth, height: photo.naturalHeight}); };
+                    photo.onerror = () => { source.textContent += ' · size unavailable'; };
+                    photo.src = choice.url;
+                }
+            }
+            else origin.append(scanText('span', choice.warning || (choice.retained ? (choice.provider || 'Site image') + ' kept' + imageSize(choice) : 'No source image')));
             item.append(origin);
         }
         for (const change of row.changes) item.append(scanDifference(panel, change));
         return item;
+    }
+
+    // Use the full file size, independent of the selected WordPress derivative.
+    function imageSize(image) {
+        return image.width && image.height ? ' · ' + image.width + ' × ' + image.height : '';
     }
 
     const runners = new WeakMap();
@@ -816,7 +834,10 @@
                 photo.width = 300;
                 photo.height = 240;
                 photo.referrerPolicy = 'no-referrer';
-                photo.src = reply.url;
+                // Summary: show the same processed pixels as the library.
+                // Issue: loading the source URL showed the uncropped remote thumbnail.
+                // Solution: use the prepared Test response and keep the original link separate.
+                photo.src = reply.preview;
                 output.replaceChildren(scanText('strong', reply.provider), resultLink(panel, reply.url), photo,
                     scanText('strong', reply.width + ' × ' + reply.height + ' · ' + reply.type.toUpperCase()));
             } else {

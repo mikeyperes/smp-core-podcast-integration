@@ -8,22 +8,35 @@ use SMP\Podcast\Content\EpisodeMetadata;
 /** Podcast graph contribution. Every relation uses the shared stable ID convention. */
 final class PodcastSchema implements ModuleInterface {
     public function register(): void { SchemaPage::register('smp-podcast', [self::class,'nodes'], 5); }
+    /** Resolve the current series once so episodes and seasons link to the same published URL. */
     public static function nodes(): array {
         if(!get_option(EpisodeMetadata::SCHEMA,false))return [];
         $episode=is_singular(PodcastSettings::content_type()) && PodcastSettings::is_podcast_content((int)get_queried_object_id());
         $season=is_tax(EpisodeMetadata::TAXONOMY);
-        if(!is_front_page() && !$episode && !$season)return [];
-        $home=SchemaIds::home();$series=SchemaIds::for_url($home,'podcast-series');$feed=home_url('/feed/podcast/');
+        // Summary: support a dedicated podcast landing page on multi-topic sites.
+        // Issue: homepage-only series markup attached the show to the publication and its unrelated feed.
+        // Solution: make a dedicated page opt-in and retain the existing homepage contract by default.
+        $page = EpisodeMetadata::seriesPage();
+        if ( ! ( $page ? is_page( $page ) : is_front_page() ) && ! $episode && ! $season ) {
+            return [];
+        }
+        $home = SchemaIds::home();
+        $url = $page ? (string) get_permalink( $page ) : $home;
+        $series = SchemaIds::for_url( $url, 'podcast-series' );
+        $feed = home_url( '/feed/podcast/' );
         $publisher=SchemaIds::organization();
         $host=PodcastSettings::primary_host_id();
         $nodes=[SchemaNodes::organization(['@id'=>$publisher,'name'=>get_bloginfo('name'),'url'=>$home])];
         $nodes[]=SchemaNodes::podcast_series([
-            'url'=>$home,'name'=>get_bloginfo('name'),'description'=>get_bloginfo('description'),
-            'publisher'=>SchemaNodes::ref($publisher),'webFeed'=>SchemaNodes::ref(SchemaIds::for_url($feed,'datafeed')),
+            'url' => $url, 'name' => $page ? get_bloginfo( 'name' ) . ' ' . get_the_title( $page ) : get_bloginfo( 'name' ),
+            'description' => $page ? SchemaSources::post_description( get_post( $page ) ) : get_bloginfo( 'description' ),
+            'publisher'=>SchemaNodes::ref($publisher),'webFeed'=>$page ? null : SchemaNodes::ref(SchemaIds::for_url($feed,'datafeed')),
             'actor'=>$host ? SchemaNodes::ref(SchemaIds::for_url((string)get_permalink($host),'person')) : null,
             'inLanguage'=>SchemaSources::language(),
         ]);
-        $nodes[]=SchemaNodes::data_feed(['url'=>$feed,'name'=>get_bloginfo('name').' podcast RSS feed','encodingFormat'=>'application/rss+xml','about'=>SchemaNodes::ref($series)]);
+        if ( ! $page ) {
+            $nodes[]=SchemaNodes::data_feed(['url'=>$feed,'name'=>get_bloginfo('name').' podcast RSS feed','encodingFormat'=>'application/rss+xml','about'=>SchemaNodes::ref($series)]);
+        }
         if($host)$nodes[]=self::person($host);
         $term=$season?get_queried_object():($episode?EpisodeMetadata::season((int)get_queried_object_id()):null);
         if($term instanceof \WP_Term){
@@ -32,7 +45,14 @@ final class PodcastSchema implements ModuleInterface {
         }
         if($episode){
             $id=(int)get_queried_object_id();$url=(string)get_permalink($id);$parts=EpisodeData::content_parts($id);
-            $duration=(int)get_post_meta($id,'duration_seconds',true);$audio=EpisodeData::audio_url($id);
+            $duration = (int) get_post_meta( $id, 'duration_seconds', true );
+            // Summary: include the sheet's measured duration for an imported video without local audio.
+            // Issue: the importer stores the duration label but a media scan only measures local files.
+            // Solution: parse the imported value through the existing audio duration reader on dedicated pages.
+            if ( $page && ! $duration ) {
+                $duration = AudioSourceResolver::duration( get_post_meta( $id, 'duration', true ) )['seconds'];
+            }
+            $audio=EpisodeData::audio_url($id);
             $common=['name'=>wp_strip_all_tags(get_the_title($id)),'description'=>($parts['deck']??'')?:SchemaSources::post_description(get_post($id)),
                 'uploadDate'=>get_post_time(DATE_W3C,true,$id),'thumbnailUrl'=>get_the_post_thumbnail_url($id,'full')?:null];
             $media=[];

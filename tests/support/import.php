@@ -128,6 +128,12 @@ function clear_import_fixtures(): void {
     foreach ( array_keys( $GLOBALS['import_posts'] ?? [] ) as $id ) {
         unset( $GLOBALS['test_posts'][ $id ], $GLOBALS['test_post_meta_rows'][ $id ], $GLOBALS['test_post_meta_values'][ $id ] );
     }
+    foreach ( array_keys( $GLOBALS['test_options'] ?? [] ) as $key ) {
+        if ( str_starts_with( $key, 'smp_import_' ) ) {
+            unset( $GLOBALS['test_options'][ $key ] );
+        }
+    }
+    $GLOBALS['fixture_events'] = [];
     $GLOBALS['import_posts'] = $GLOBALS['sheet_cache'] = [];
     unset( $GLOBALS['interrupt_checkpoint'], $GLOBALS['sheet_response'], $GLOBALS['sheet_fetches'] );
 }
@@ -212,4 +218,31 @@ function wp_get_object_terms( int $id, string $taxonomy, array $args = [] ): arr
 /** Match the class-name characters used by Core pill tones in the admin renderer. */
 function sanitize_html_class( string $value ): string {
     return preg_replace( '/[^a-zA-Z0-9_-]/', '', $value );
+}
+
+/** Flush only the simulated object cache, retaining the fixture database. */
+function wp_cache_flush(): bool {
+    $GLOBALS['sheet_cache'] = [];
+    return true;
+}
+
+/** Schedule expiration in memory so the suite cannot enqueue a live job. */
+function wp_schedule_single_event( int $when, string $hook, array $args ): bool {
+    $GLOBALS['fixture_events'][ $hook ][ $args[0] ] = $when;
+    return true;
+}
+
+/** Find an already scheduled cleanup. */
+function wp_next_scheduled( string $hook, array $args ): int|false {
+    return $GLOBALS['fixture_events'][ $hook ][ $args[0] ] ?? false;
+}
+
+/** Remove the mock job when its corresponding record has gone. */
+function wp_clear_scheduled_hook( string $hook, array $args ): void {
+    unset( $GLOBALS['fixture_events'][ $hook ][ $args[0] ] );
+}
+
+/** Match Core's single occurrence cleanup call. */
+function wp_unschedule_event( int $time, string $hook, array $args ): void {
+    wp_clear_scheduled_hook( $hook, $args );
 }

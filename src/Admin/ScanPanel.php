@@ -46,7 +46,8 @@ final class ScanPanel {
             ], ImportSettings::imageMode(), ImportSettings::IMAGE_OPTION . '_' . $source->id(), 0 );
             Renderer::field( [ 'type' => 'text', 'name' => 'video_link', 'label' => 'Video link' ],
                 '', 'smp_video_link_' . $source->id(), 0 );
-            return '<div data-smp-image-options>' . ob_get_clean()
+            return \Hexa\PluginCore\ApiKeys\ApiKeyFields::render( ImportSettings::YOUTUBE_KEY )
+                . '<div data-smp-image-options>' . ob_get_clean()
                 . DynamicButton::render( [ 'label' => 'Test', 'render_assets' => false,
                     'attrs' => [ 'data-smp-image-test' => '1' ] ] )
                 . '<div role="status" class="smp-result"></div></div>';

@@ -10,6 +10,15 @@ final class EpisodeMetadata implements ModuleInterface {
     public const TAXONOMY = 'podcast_season';
     public const AUTO = 'smp_podcast_auto_episode_numbers';
     public const SCHEMA = 'smp_podcast_schema_enabled';
+    public const SERIES_PAGE = 'smp_core_podcast_integration_series_page';
+
+    /** Only a deliberately selected published page can replace the homepage as the series URL. */
+    public static function seriesPage(): int {
+        $id = (int) get_option( self::SERIES_PAGE, 0 );
+        return $id > 0 && 'page' === get_post_type( $id ) && 'publish' === get_post_status( $id ) ? $id : 0;
+    }
+
+    /** Install the podcast metadata hooks without turning features on at activation. */
 
     public function register(): void {
         add_action('init', [$this, 'taxonomy']);
@@ -181,6 +190,7 @@ final class EpisodeMetadata implements ModuleInterface {
         foreach([self::AUTO,self::SCHEMA] as $key)register_setting('smp_podcast_metadata',$key,['type'=>'boolean','sanitize_callback'=>'rest_sanitize_boolean','default'=>false]);
     }
     public function tab(array $tabs): array {$tabs['metadata']=['label'=>'Seasons & Schema','group'=>'podcast'];return $tabs;}
+    /** Present site-specific numbering and schema choices on the existing tab. */
     public function render_tab($handled, string $tab): bool {
         if($tab!=='metadata')return (bool)$handled;
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
@@ -188,10 +198,29 @@ final class EpisodeMetadata implements ModuleInterface {
         foreach([self::AUTO=>'Auto-assign episode numbers',self::SCHEMA=>'Podcast schema enabled'] as $key=>$label){
             echo '<h3>'.esc_html($label).'</h3><label><input type="checkbox" name="'.esc_attr($key).'" value="1" '.checked(get_option($key,false),true,false).'> Enabled</label>';
         }
+        // Two pages can share a title. Include the path so the operator can verify the destination.
+        $choices = [ 0 => 'Site homepage' ];
+        foreach ( get_pages( [ 'post_status' => 'publish' ] ) as $page ) {
+            $choices[ $page->ID ] = $page->post_title . ' (/' . get_page_uri( $page ) . '/)';
+        }
+        \Hexa\PluginCore\Fields\Renderer::field( [
+            'type' => 'select', 'label' => 'Podcast series page', 'name' => self::SERIES_PAGE, 'choices' => $choices,
+        ], self::seriesPage(), self::SERIES_PAGE, 0 );
+        echo '<p>Choose a dedicated page for a show on a larger website. Only the homepage setting includes the site podcast feed.</p>';
         submit_button('Save podcast metadata settings');echo '</form><p><a href="'.esc_url(admin_url('edit-tags.php?taxonomy=podcast_season&post_type='.PodcastSettings::content_type())).'">Manage seasons</a></p>';return true;
     }
+    /** Validate the page and save only the submitted metadata settings. */
     public function save_settings(): void {
         if(!current_user_can('manage_options'))wp_die('Permission denied');check_admin_referer('smp_podcast_metadata');
+        if ( isset( $_POST[ self::SERIES_PAGE ] ) && is_scalar( $_POST[ self::SERIES_PAGE ] ) ) {
+            $id = absint( $_POST[ self::SERIES_PAGE ] );
+            if ( $id && ( 'page' !== get_post_type( $id ) || 'publish' !== get_post_status( $id ) ) ) {
+                wp_die( 'Choose a published podcast page.' );
+            }
+            if ( $id !== self::seriesPage() ) {
+                update_option( self::SERIES_PAGE, $id, false );
+            }
+        }
         foreach([self::AUTO,self::SCHEMA] as $key)update_option($key,isset($_POST[$key]));
         wp_safe_redirect(admin_url('options-general.php?page=smp-core-podcast-integration&tab=metadata'));exit;
     }

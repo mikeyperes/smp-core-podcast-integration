@@ -6,6 +6,16 @@ use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 
 /** Validate the option independently of the source and any outstanding checkpoint. */
 final class ImportSettings {
+    public const YOUTUBE_KEY = 'smp_core_podcast_integration_youtube_data';
+
+    /** Let Core own the masked field, protected storage and authenticated save and removal. */
+    public static function registerKey(): void {
+        \Hexa\PluginCore\ApiKeys\ApiKeyFields::register( new \Hexa\PluginCore\ApiKeys\ApiKeyField(
+            self::YOUTUBE_KEY, \SMP\Podcast\Config::SLUG, 'youtube_data', 'YouTube Data API key (optional)',
+            steps: [ 'Leave empty to use the public thumbnail when the video page has no picture.' ]
+        ) );
+    }
+
     public const IMAGE_OPTION = 'smp_core_podcast_integration_video_image';
     public const IMAGE_CHOICES = [ 'missing' => 'When both source and record have no image', 'always' => 'Always', 'off' => 'Off' ];
 

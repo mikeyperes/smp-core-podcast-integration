@@ -28,7 +28,7 @@ final class Report {
                     'row' => $n, 'label' => $row['label'], 'status' => $status, 'id' => $row['id'] ?? 0,
                     'publication' => $row['publication'], 'reason' => $row['reason'] ?: ( 'skipped' === $status
                         ? ( 'unchanged' === $row['status'] ? 'Unchanged' : 'Not selected' ) : '' ), 'changes' => [],
-                ];
+                ] + ( isset( $row['imageChoice'] ) ? [ 'imageChoice' => $row['imageChoice'] ] : [] );
             }
             $run['sections'][ $id ] = $part;
         }

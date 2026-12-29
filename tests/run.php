@@ -239,7 +239,13 @@ function wp_remote_retrieve_header( array $response, string $key ): string { ret
 function wp_remote_retrieve_body( array $response ): string { return $response['body']; }
 
 function get_option( string $key, mixed $default = false ): mixed { return $GLOBALS['test_options'][ $key ] ?? $default; }
-function update_option( string $key, mixed $value, bool $autoload = false ): bool { unset( $autoload ); $GLOBALS['test_options'][ $key ] = $value; return true; }
+function update_option( string $key, mixed $value, bool $autoload = false ): bool {
+    if ( ! empty( $GLOBALS['interrupt_checkpoint'] ) && ( $value['value']['processed'] ?? 0 ) > 0 ) {
+        throw new RuntimeException( 'Interrupted checkpoint' );
+    }
+    $GLOBALS['test_options'][ $key ] = $value;
+    return true;
+}
 function delete_option( string $key ): bool { unset( $GLOBALS['test_options'][ $key ] ); return true; }
 function shortcode_atts( array $defaults, array $atts, string $tag = '' ): array { unset( $tag ); return array_merge( $defaults, array_intersect_key( $atts, $defaults ) ); }
 function add_shortcode( string $tag, callable $callback ): void { $GLOBALS['test_shortcodes'][ $tag ] = $callback; }
@@ -551,6 +557,7 @@ require $root . '/tests/import-title.php';
 require $root . '/tests/import-screen.php';
 require $root . '/tests/import-live.php';
 require $root . '/tests/import-changes.php';
+require $root . '/tests/import-thumbnail.php';
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );

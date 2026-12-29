@@ -27,7 +27,7 @@ final class RowResult {
         $asset = [ 'field' => $field, 'source' => $source, 'reason' => $reason, 'status' => 'skipped' ];
         if ( $id ) {
             $asset['status'] = $added ? 'added' : 'reused';
-            $asset += [
+            $asset += Media::dimensions( $id ) + [
                 'id' => $id, 'edit' => (string) get_edit_post_link( $id, 'raw' ),
                 'url' => (string) wp_get_attachment_url( $id ),
                 'thumbnail' => (string) wp_get_attachment_image_url( $id, 'thumbnail', true ),
@@ -75,12 +75,14 @@ final class RowResult {
                     continue;
                 }
                 $action = $written[ $field ][ $media ] ?? [];
-                $images[] = [
+                $saved = get_post_meta( $id, '_smp_image_source_' . $key, true );
+                $provider = ( $saved['id'] ?? 0 ) === $media ? ( $saved['provider'] ?? 'Site image' ) : 'Site image';
+                $images[] = Media::dimensions( $media ) + [
                     'field' => $field, 'id' => $media, 'status' => $action['status'] ?? 'unchanged',
                     'source' => $action['source'] ?? '', 'reason' => '',
                     'edit' => (string) get_edit_post_link( $media, 'raw' ), 'url' => (string) wp_get_attachment_url( $media ),
                     'thumbnail' => (string) wp_get_attachment_image_url( $media, 'thumbnail' ),
-                    'page' => $action['page'] ?? '', 'provider' => $action['provider'] ?? '',
+                    'page' => $action['page'] ?? '', 'provider' => $action['provider'] ?? $provider,
                     'previous' => $action['previous'] ?? null,
                     'display' => (string) wp_get_attachment_image_url( $media, 'medium' ), 'sizes' => self::sizes( $media ),
                 ];

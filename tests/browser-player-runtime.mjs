@@ -1,4 +1,5 @@
-import { createServer } from 'node:http';
+// Run both player modes against the same isolated, browser-accessible HTTP fixture.
+import { createServer, get } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -241,6 +242,19 @@ let failures = 0;
 let browser = null;
 
 try {
+    // Summary: check the fixture from the same execution context before launching Chrome.
+    // Issue: some hosting accounts can listen but even a local GET returns ECONNREFUSED.
+    // Solution: identify the unavailable loopback connection and use the documented server test runner.
+    // Test: both player scenarios exercise this preflight before any page is opened.
+    await new Promise((resolve, reject) => {
+        const request = get(origin + '/target.css', (response) => {
+            response.resume();
+            response.on('end', () => response.statusCode === 200 ? resolve() : reject(new Error('Fixture HTTP ' + response.statusCode)));
+        });
+        request.setTimeout(4000, () => request.destroy(new Error('Local fixture timed out')));
+        request.on('error', (error) => reject(new Error('Player fixture unavailable (' + (error.code || error.message)
+            + '). Run Node and Chrome together in a server test context with local HTTP access. See README.')));
+    });
     browser = await optionalPuppeteerBrowser();
     for (const scenario of scenarios) {
         const result = browser
@@ -974,6 +988,7 @@ async function optionalPuppeteerBrowser() {
             executablePath: chromeExecutable(),
             headless: true,
             args: [
+                '--no-proxy-server',
                 '--no-sandbox',
                 '--disable-gpu',
                 '--disable-dev-shm-usage',

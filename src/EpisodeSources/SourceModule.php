@@ -11,7 +11,9 @@ use SMP\Podcast\Config;
 final class SourceModule implements ModuleInterface {
     /** Let WordPress register the configured content type before checking readiness. */
     public function register(): void {
+        add_action( \SMP\Podcast\Importer\RunStore::CLEANUP, [ \SMP\Podcast\Importer\RunStore::class, 'expire' ] );
         add_action( 'init', [ Registry::class, 'start' ], 30 );
+        add_action( 'admin_init', [ \SMP\Podcast\Settings\ImportSettings::class, 'registerKey' ] );
         add_action( 'admin_init', [ SourceSettings::class, 'retire_maps' ] );
         add_action( 'rest_api_init', [ $this, 'routes' ] );
         Hooks::on( 'validate_value/key=' . SourceSettings::KEY, [ SourceSettings::class, 'validate' ], 10, 2 );

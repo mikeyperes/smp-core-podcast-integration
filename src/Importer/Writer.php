@@ -67,19 +67,19 @@ final class Writer {
             $structure, $plan, $type, $post, $other, $fields, $warnings, $partial, $report, $images, $record->values
         );
         foreach ( $images as $field => $url ) {
+            $origin = $field === ( $record->imageChoice['field'] ?? '' ) ? $record->imageChoice : [];
             $thumbnail = $before = 0;
             $added = false;
             try {
                 $key = $structure->imageFields()[ $field ];
                 $before = Media::assigned( $saved, $key );
-                $thumbnail = Media::resolve( $url, $added, $before );
-                Media::assign( $saved, $key, $thumbnail, $url );
+                $thumbnail = Media::resolve( $url, $added, $before, $origin );
+                Media::assign( $saved, $key, $thumbnail, $url, $origin );
                 $changed = true;
                 $report->fields[ $field ] = (string) wp_get_attachment_url( $thumbnail );
             } catch ( Throwable $error ) {
                 $warnings[ $field ] = 'Image skipped. ' . $error->getMessage();
             }
-            $origin = $field === ( $record->imageChoice['field'] ?? '' ) ? $record->imageChoice : [];
             $report->asset( $field, $url, $thumbnail, $added, $warnings[ $field ] ?? '', $before, $origin );
         }
         $status = $id ? ( $changed ? 'updated' : 'skipped' ) : 'created';
@@ -123,7 +123,7 @@ final class Writer {
             $marker = '_smp_import_fields_' . $plan['key'];
             $known = get_post_meta( $id, $marker, true ) ?: [];
             // A video-derived value never counts as a source cell that was later emptied.
-            if ( isset( $plan['imageChoice']['provider'] ) ) {
+            if ( isset( $plan['imageChoice']['page'] ) ) {
                 $incoming[ $plan['imageChoice']['field'] ] = '';
             }
             $supplied = array_keys( array_filter( $incoming, static fn( $v ) => '' !== trim( $v ) ) );

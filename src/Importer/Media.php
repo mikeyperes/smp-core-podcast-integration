@@ -27,7 +27,7 @@ final class Media {
     }
 
     /** Remember the address on this assignment, without renaming a shared library item. */
-    public static function assign( int $id, string $key, int $media, string $url ): void {
+    public static function assign( int $id, string $key, int $media, string $url, array $origin = [] ): void {
         if ( $media !== self::assigned( $id, $key ) ) {
             if ( '' === $key ) {
                 set_post_thumbnail( $id, $media );
@@ -38,7 +38,7 @@ final class Media {
         if ( $media !== self::assigned( $id, $key ) ) {
             throw new RuntimeException( 'Could not set the image.' );
         }
-        update_post_meta( $id, '_smp_image_source_' . $key, wp_slash( [ 'id' => $media, 'url' => $url ] ) );
+        update_post_meta( $id, '_smp_image_source_' . $key, wp_slash( [ 'id' => $media, 'url' => $url, 'provider' => $origin['provider'] ?? 'Source image' ] ) );
         if ( self::original( $id, $key ) !== $url ) {
             throw new RuntimeException( 'Could not verify the image address.' );
         }
@@ -93,8 +93,15 @@ final class Media {
         return wp_remote_retrieve_body( $response );
     }
 
+    /** Show the actual stored image dimensions for retained and previously imported files. */
+    public static function dimensions( int $media ): array {
+        $meta = wp_get_attachment_metadata( $media );
+        return ! empty( $meta['width'] ) && ! empty( $meta['height'] )
+            ? [ 'width' => (int) $meta['width'], 'height' => (int) $meta['height'] ] : [];
+    }
+
     /** Reuse local media by URL before making any request. */
-    public static function resolve( string $url, ?bool &$added = null, int $current = 0 ): int {
+    public static function resolve( string $url, ?bool &$added = null, int $current = 0, array $origin = [] ): int {
         $added = false;
         if ( ! current_user_can( 'upload_files' ) || ! wp_http_validate_url( $url ) ) {
             throw new RuntimeException( 'Check the image link and upload permission.' );
@@ -108,11 +115,24 @@ final class Media {
         // Database collations can match a different case-sensitive path or query.
         if ( $existing && in_array( $url, [ wp_get_attachment_url( $existing ), get_post_meta( $existing, '_source_url', true ) ], true )
             && wp_attachment_is_image( $existing ) && is_file( get_attached_file( $existing ) ) ) {
-            return (int) $existing;
+            // Summary: avoid reusing an older padded download for the same provider URL.
+            // Issue: a URL alone cannot distinguish a cropped file from its original.
+            // Solution: check the reviewed file digest before accepting a remote URL match.
+            // Test: import-thumbnail.php verifies URL and identical-file reuse.
+            if ( empty( $origin['digest'] ) || wp_get_attachment_url( $existing ) === $url
+                || hash_file( 'sha256', wp_get_original_image_path( $existing ) ?: get_attached_file( $existing ) ) === $origin['digest'] ) {
+                return (int) $existing;
+            }
         }
         $bytes = self::download( $url );
+        if ( ! empty( $origin['page'] ) ) {
+            $bytes = YouTubeThumbnail::prepare( $bytes );
+        }
         $extension = self::extension( $bytes );
         $digest = hash( 'sha256', $bytes );
+        if ( isset( $origin['digest'] ) && $origin['digest'] !== $digest ) {
+            throw new RuntimeException( 'Video thumbnail changed since review. Check the image again.' );
+        }
         $same = self::identical( $current, $digest );
         if ( $same ) {
             return $same;

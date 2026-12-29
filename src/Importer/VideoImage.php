@@ -1,7 +1,9 @@
 <?php
-/** Read the image declared by the watch page or its public oEmbed response. */
+/** Read the image declared by the watch page, YouTube Data API or public oEmbed response. */
 namespace SMP\Podcast\Importer;
 
+use Hexa\PluginCore\ApiKeys\ApiKeyFields;
+use SMP\Podcast\Settings\ImportSettings;
 use SMP\Podcast\Frontend\VideoSourceResolver;
 use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 
@@ -14,8 +16,8 @@ final class VideoImage {
     }
 
     /** Use the same lookup for a single Test and an older pending row. */
-    public static function find( string $url ): array {
-        $choice = self::lookup( [ $url ] )[ self::page( $url ) ];
+    public static function find( string $url, bool $preview = false ): array {
+        $choice = self::lookup( [ $url ], $preview )[ self::page( $url ) ];
         if ( isset( $choice['warning'] ) ) {
             throw new AjaxFailure( $choice['warning'] );
         }
@@ -23,7 +25,7 @@ final class VideoImage {
     }
 
     /** Collect one answer per canonical video, including failures, in bounded groups. */
-    public static function lookup( array $links ): array {
+    public static function lookup( array $links, bool $preview = false ): array {
         $pages = $answers = [];
         foreach ( $links as $link ) {
             $page = self::page( $link );
@@ -35,14 +37,19 @@ final class VideoImage {
         }
         // Summary: use a provider-declared image even when the watch page is restricted.
         // Issue: a sign-in response has no usable Open Graph data.
-        // Solution: ask the public oEmbed endpoint only after the page fails.
+        // Solution: try the configured official service, then the public oEmbed endpoint.
         // Test: import-changes.php checks both providers and unavailable thumbnails.
         foreach ( array_chunk( $pages, 5, true ) as $batch ) {
             $fallback = [];
             foreach ( self::fetch( $batch ) as $page => $html ) {
                 try {
-                    $answers[ $page ] = self::openGraph( $page, $html );
-                } catch ( AjaxFailure $error ) {
+                    $answers[ $page ] = self::picture( self::openGraph( $page, $html ), $preview );
+                } catch ( \RuntimeException $error ) {
+                    $official = self::official( $page, $preview );
+                    if ( $official ) {
+                        $answers[ $page ] = $official;
+                        continue;
+                    }
                     $answers[ $page ] = [ 'warning' => $error->getMessage() . ' No oEmbed thumbnail available.' ];
                     $fallback[ $page ] = 'https://www.youtube.com/oembed?format=json&url=' . rawurlencode( $page );
                 }
@@ -50,7 +57,11 @@ final class VideoImage {
             foreach ( self::fetch( $fallback ) as $page => $body ) {
                 $image = json_decode( $body, true )['thumbnail_url'] ?? '';
                 if ( is_string( $image ) && wp_http_validate_url( $image ) ) {
-                    $answers[ $page ] = [ 'page' => $page, 'url' => $image, 'provider' => 'YouTube oEmbed' ];
+                    try {
+                        $answers[ $page ] = self::picture( [ 'page' => $page, 'url' => $image, 'provider' => 'YouTube oEmbed' ], $preview );
+                    } catch ( \RuntimeException $error ) {
+                        $answers[ $page ] = [ 'warning' => $error->getMessage() ];
+                    }
                 }
             }
         }
@@ -120,16 +131,63 @@ final class VideoImage {
         throw new AjaxFailure( 'No og:image found on the video page.' );
     }
 
-    /** Inspect the bounded response in memory, with no attachment, option or run writes. */
-    public static function inspect( string $link ): array {
-        $found = self::find( $link );
-        try {
-            $bytes = Media::download( $found['url'] );
-            $type = Media::extension( $bytes );
-            [ $width, $height ] = getimagesizefromstring( $bytes );
-            return $found + compact( 'width', 'height', 'type' );
-        } catch ( \RuntimeException $error ) {
-            throw new AjaxFailure( $error->getMessage() );
+    /** Keep the credential out of request URLs, redirects, source records and error messages. */
+    private static function official( string $page, bool $preview ): array {
+        $key = ApiKeyFields::value( ImportSettings::YOUTUBE_KEY );
+        if ( '' === $key ) {
+            return [];
         }
+        $id = VideoSourceResolver::video_id( $page );
+        $response = wp_safe_remote_get( 'https://www.googleapis.com/youtube/v3/videos?part=snippet&id=' . rawurlencode( $id ), [
+            'headers' => [ 'X-Goog-Api-Key' => $key ], 'redirection' => 0, 'timeout' => 6, 'limit_response_size' => 262144,
+        ] );
+        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+            return [];
+        }
+        $item = json_decode( wp_remote_retrieve_body( $response ), true )['items'][0] ?? [];
+        return ( $item['id'] ?? '' ) === $id && is_array( $item['snippet']['thumbnails'] ?? null )
+            ? self::largest( $page, $item['snippet']['thumbnails'], $preview ) : [];
+    }
+
+    /** Use the largest declared, downloadable thumbnail with no confirmed letterboxing. */
+    public static function largest( string $page, array $images, bool $preview = false ): array {
+        $area = static fn( $image ) => (int) ( $image['width'] ?? 0 ) * (int) ( $image['height'] ?? 0 );
+        usort( $images, static fn( $a, $b ) => $area( $b ) <=> $area( $a ) );
+        foreach ( $images as $image ) {
+            if ( ! is_string( $image['url'] ?? null ) || ! wp_http_validate_url( $image['url'] ) ) {
+                continue;
+            }
+            try {
+                $answer = self::picture( [ 'page' => $page, 'url' => $image['url'], 'provider' => 'YouTube Data API' ], $preview );
+                if ( $answer ) {
+                    return $answer;
+                }
+            } catch ( \RuntimeException $error ) {
+                // The next size can still be available when the largest was removed.
+                continue;
+            }
+        }
+        return [];
+    }
+
+    /** Only Test receives the bytes. Scans keep dimensions and a digest of the approved result. */
+    private static function picture( array $choice, bool $preview ): array {
+        $bytes = YouTubeThumbnail::prepare( Media::download( $choice['url'] ), 'YouTube Data API' === $choice['provider'] );
+        if ( '' === $bytes ) {
+            return [];
+        }
+        $type = Media::extension( $bytes );
+        $info = getimagesizefromstring( $bytes );
+        if ( $preview ) {
+            $choice['preview'] = 'data:' . $info['mime'] . ';base64,' . base64_encode( $bytes );
+        }
+        return $choice + [ 'width' => $info[0], 'height' => $info[1], 'type' => $type, 'digest' => hash( 'sha256', $bytes ) ];
+    }
+
+    /** Preview the prepared file without creating an attachment or altering the import. */
+    public static function inspect( string $link ): array {
+        $result = self::find( $link, true );
+        unset( $result['digest'] );
+        return $result;
     }
 }

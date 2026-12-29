@@ -374,6 +374,10 @@ final class Engine {
         ++$part['processed'];
         unset( $part );
         $run['done'] = ++$run['processed'] === count( $run['pending'] );
+        // Keep the immutable reviewed items at least as long as the latest cursor, including legacy snapshots.
+        if ( ! $run['done'] ) {
+            $this->store->save( 'items_' . $ticket, $items, 86400 );
+        }
         $this->store->save( 'run', $run, 86400 );
         RowReceipt::clear( $attempt );
         $result = $this->present( Report::view( $run ) );
