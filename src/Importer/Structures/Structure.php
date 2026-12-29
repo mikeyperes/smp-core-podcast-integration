@@ -3,6 +3,7 @@
 
 namespace SMP\Podcast\Importer\Structures;
 
+use SMP\Podcast\Settings\ImportSettings;
 use SMP\Podcast\Importer\{Media, RowCache, RowResult};
 use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 
@@ -33,11 +34,13 @@ abstract class Structure {
 
     /** Map a declared field to post, taxonomy, metadata or structure-specific storage. */
     public function target( string $field ): string {
+        if ( isset( $this->imageFields()[ $field ] ) ) {
+            return 'image:' . $this->imageFields()[ $field ];
+        }
         return match ( $field ) {
             $this->heading() => 'post:post_title',
             'Slug' => 'post:post_name',
             'Categories' => 'terms:category',
-            'Image Featured' => 'image:',
             default => 'meta:' . $field,
         };
     }
@@ -91,9 +94,19 @@ abstract class Structure {
         return $this->keys( $row )[0] ?? '';
     }
 
-    /** Keep new records private to the editor unless a structure explicitly maps status. */
+    /** Declare image columns and their attachment metadata keys, with an empty key for the featured image. */
+    public function imageFields(): array {
+        return [];
+    }
+
+    /** A structure may opt in to a page-derived image by naming its two columns. */
+    public function imagePage(): array {
+        return [];
+    }
+
+    /** Only new records take the current site choice. */
     public function status( array $row ): string {
-        return 'draft';
+        return ImportSettings::status();
     }
 
     /** Label the structure in the report and progress area. */
@@ -146,9 +159,12 @@ abstract class Structure {
         }
         $values = [];
         foreach ( $columns as $column ) {
+            if ( isset( $this->imageFields()[ $column ] ) ) {
+                $values[ $column ] = Media::original( $id, $this->imageFields()[ $column ] );
+                continue;
+            }
             $value = match ( $column ) {
                 'Slug' => $post->post_name,
-                'Image Featured' => Media::original( $id ),
                 'Categories' => $this->terms( $id, 'category' ),
                 default => $this->field( $post, $column ),
             };
@@ -169,7 +185,7 @@ abstract class Structure {
     /** Validate nonempty mapped input without discarding Unicode or long descriptions. */
     public function validate( array $row ): string {
         foreach ( $row as $field => $value ) {
-            if ( '' === $value || 'Image Featured' === $field ) {
+            if ( '' === $value || isset( $this->imageFields()[ $field ] ) ) {
                 continue;
             }
             if ( $field === $this->heading() && strlen( $value ) > 4096 ) {
@@ -190,10 +206,16 @@ abstract class Structure {
         $value = trim( str_replace( [ "\r\n", "\r" ], "\n", $value ) );
         if ( str_starts_with( $this->target( $column ), 'terms:' ) ) {
             $names = array_map( 'trim', preg_split( '/[,|]/', $value ) );
+            $names = array_unique( array_filter( $names, 'strlen' ) );
             sort( $names, SORT_STRING );
             return implode( ', ', $names );
         }
-        return $value;
+        // Summary: compare the displayed characters for escaped post text.
+        // Issue: entity escaping could mark identical text as changed on every scan.
+        // Solution: decode post entities for comparison only and retain literal URL bytes.
+        // Test: import-changes.php compares ampersands, numeric entities and case.
+        return str_starts_with( $this->target( $column ), 'post:' )
+            ? html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) : $value;
     }
 
     /** Compare every mapped cell, skipping empty incoming values, and keep both original values. */

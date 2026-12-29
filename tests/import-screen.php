@@ -15,6 +15,11 @@
         check( ! preg_match( '/\b(?:episodes|hosts|guests)\b/i', file_get_contents( $root . '/src/' . $file . '.php' ) ), $file . ' does not name a built-in structure' );
     }
     check( ! preg_match( '/\b(?:episodes|hosts|guests)\b/i', $js ), 'Admin script derives section names from the structures' );
+    check( str_contains( $panel, 'Renderer::field' ) && str_contains( $js, "phase: 'publication'" )
+        && str_contains( $js, 'savePublication(event.target)' ), 'New record choice saves through Core without submitting the settings form' );
+    check( strpos( $js, 'image.height = 240' ) < strpos( $js, 'image.src = photo' )
+        && str_contains( $js, 'resultLink(panel, size.url)' ) && str_contains( $js, "'No image'" ),
+        'Readable image frame reserves space and lists size links or No image' );
     // The live and saved views share disclosure and placement rules.
     check( str_contains( $js, 'if (finished) item.open = true;' ) && str_contains( $js, 'fold.open = true;' )
         && ! str_contains( $js, 'fold.open = false;' ), 'Last import and finished receipts start expanded' );

@@ -7,7 +7,7 @@ final class RowReceipt {
     /** Save warnings independently of the run checkpoint, scoped to one confirmed row. */
     public static function save( array $plan, int $id, array $warnings, array $details = [], string $status = '' ): void {
         if ( isset( $plan['attempt'] ) ) {
-            ( new RunStore( $plan['attempt'] ) )->save( 'receipt', compact( 'id', 'warnings', 'details', 'status' ), 86400 );
+            ( new RunStore( $plan['attempt'] ) )->save( 'receipt', compact( 'id', 'warnings', 'details', 'status' ) + [ 'publication' => $plan['publication'] ], 86400 );
         }
     }
 
@@ -19,7 +19,7 @@ final class RowReceipt {
         // Test: import-recovery.php interrupts the checkpoint after an image or person warning.
         $receipt = ( new RunStore( $plan['attempt'] ) )->read( 'receipt' );
         $id = $now['id'];
-        if ( ! $receipt || ! $id || $id !== $receipt['id'] || $now['publication'] !== $plan['publication']
+        if ( ! $receipt || ! $id || $id !== $receipt['id'] || $now['publication'] !== ( $receipt['publication'] ?? $plan['publication'] )
             || ! in_array( $now['status'], [ 'changed', 'unchanged' ], true )
             || ! in_array( $plan['key'], get_post_meta( $id, '_smp_import_key', false ), true ) ) {
             return null;

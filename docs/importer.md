@@ -2,13 +2,23 @@
 
 In Settings → Scale My Podcast → Settings → Sync / Import, press Scan once. Guests appear before Episodes. A missing or unreadable sheet is identified separately. The other sheet can still be used. Scanning does not write records.
 
-Each episode shows the people already on the site, the people this import can add, and any missing or ambiguous names. Selecting an episode includes required rows and explains why. Review the combined selection, then confirm once. Each row has its own result. If a person fails, the episode still runs. New drafts keep all resolved names. An incomplete list never replaces existing relationships.
+Each episode shows the people already on the site, the people this import can add, and any missing or ambiguous names. Selecting an episode includes required rows and explains why. Review the combined selection, then confirm once. Each row has its own result. If a person fails, the episode still runs. New records keep all resolved names. An incomplete list never replaces existing relationships.
 
 ## Review and live results
 
 A completed scan selects every new or changed record. The review count includes required references once. Clear, Select new and Select changed apply to one section. Back retains manual changes. Only Confirm import starts the run.
 
-Each section shows its remaining and completed counts. The active browser advances one locked request at a time. Another tab reads the current operator’s checkpoints and can resume a paused import. Review, Confirm and progress share the same space above the list. Each finished row opens in place with its saved field values, edit and public or preview links, related records, terms and media. Incoming updates keep the visible record in place while earlier rows expand. Each attachment includes the local and source addresses and its added or reused disposition. Failed rows show their reason. Last import opens with the same details for 24 hours.
+Each section shows its remaining and completed counts. The active browser advances one locked request at a time. Another tab reads the current operator’s checkpoints and can resume a paused import. Review, Confirm and progress share the same space above the list. Each finished row opens in place with its saved field values, edit and public or preview links, related records, terms and media. Incoming updates keep the visible record in place while earlier rows expand. The report reads current attachments and public links without rewriting stored receipts. Declare the structure’s images in its imageFields() map, using an empty metadata key for the featured image or a post metadata key for attachment IDs. Each photo shows its Media library link, file, generated sizes and added, reused or unchanged status. Source links appear for media attempted by this run. Failed rows show their reason. Last import opens with the same details for 24 hours.
+
+## Older checkpoints
+
+If the separate pending snapshot has expired, the dashboard identifies the current source and shows the remaining rows for review. Resume uses those current values. It checks every remaining row position, label, match and publication state again under the lock. A changed review or ambiguous match stops the write. Opening the screen never advances or rewrites the checkpoint. Completed records are never replayed.
+
+## Change detection
+
+Scan trims surrounding whitespace and normalizes line endings. Internal whitespace and text case matter. Post text compares decoded HTML entities. Taxonomy order and duplicate terms do not matter. Relationship order matters. A missing column never clears data. Explicitly emptying a previously supplied optional cell shows Changed once. Confirmation keeps the site value. A legacy row without field history cannot prove a blank was previously populated.
+
+Image addresses compare exactly after trimming, including case, protocol, query and trailing slash. On import, the assigned original and prior imports with the same digest can be reused without changing other records’ addresses. Failed downloads keep the old image and remain eligible for retry. A scan does not fetch unchanged addresses. To detect a replacement behind an identical address, version the source URL or fetch and compare the file contents separately.
 
 ## Add a source
 
@@ -19,7 +29,7 @@ Each section shows its remaining and completed counts. The active browser advanc
 ## Add a structure
 
 1. Extend `SMP\Podcast\Importer\Structures\Structure`. Define `definition` with a unique `id` and a `columns` map of field names to required flags. The definition contains only `id`, `title` and `columns`. A provider extension can register a saved setting separately. For Google Sheet, supply its Core link field key and option suffix under the structure ID via `smp_core_podcast_integration_google_sheet_bindings`.
-2. Supply `label`, `heading`, `keys`, `query`, `identity` and `field`. Use `target` for post columns, metadata, taxonomy terms and featured images. For a custom destination, return a new kind and implement `prepareField` and `writeField` on the structure. Throw `FieldWarning` during preparation only for an optional field whose existing value should be kept. See `tests/support/FixtureStructure.php`. Override `identityKey`, `validate`, `comparable`, `initialMeta` or `status` when necessary. A status override must explicitly map and validate a filled status column. The default is draft. Existing status is always retained.
+2. Supply `label`, `heading`, `keys`, `query`, `identity` and `field`. Use `target` for post columns, metadata, taxonomy terms and featured images. For a custom destination, return a new kind and implement `prepareField` and `writeField` on the structure. Throw `FieldWarning` during preparation only for an optional field whose existing value should be kept. See `tests/support/FixtureStructure.php`. Override `identityKey`, `validate`, `comparable`, `initialMeta` or `status` when necessary. A status override must explicitly map and validate a filled status column. Published is the default. The New records setting also applies when resuming a saved run. Existing status is always retained.
    To add object details, override `reportField`, call the parent for the verified field value, then use `RowResult::person`, `taxonomy` or `asset` with local IDs. Report a skipped asset with ID zero and its reason. An external text URL alone does not count as a media import.
 3. Declare related fields in `references()` as field names mapped to target structure IDs. The engine sorts targets before dependents and rejects cycles. List optional alternative headers in `aliases()` keyed by the canonical heading.
 4. Return the new instance under its ID from `smp_core_podcast_integration_import_structures`. Add a structure suite for round trips, blank input, collisions and updates. Providers consume the definition automatically.

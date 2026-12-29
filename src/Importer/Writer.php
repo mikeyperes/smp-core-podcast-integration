@@ -22,9 +22,14 @@ final class Writer {
         $fields = array_intersect_key( $record->values, $structure->definition()['columns'] );
         $fields = $id ? array_intersect_key( $fields, array_flip( array_column( $plan['changes'], 'field' ) ) )
             : array_filter( $fields, static fn( $v ) => '' !== trim( $v ) );
+        $kept = array_column( array_filter( $plan['changes'] ?? [], static fn( $change ) => ! empty( $change['keep'] ) ), 'field' );
+        $fields = array_diff_key( $fields, array_flip( $kept ) );
         $post = $other = $warnings = [];
         $images = $partial = [];
         $report = new RowResult();
+        if ( isset( $record->imageChoice['warning'] ) ) {
+            $warnings[ $record->imageChoice['field'] ] = $record->imageChoice['warning'];
+        }
         foreach ( $fields as $field => $value ) {
             $target = $structure->target( $field );
             [ $kind, $name ] = explode( ':', $target, 2 );
@@ -56,27 +61,25 @@ final class Writer {
                 }
             }
         }
-        $changed = ! $id || $post || $other;
+        $changed = ! $id || $post || $other || $kept;
+        $report->kept = $kept;
         $saved = $this->persist(
-            $structure, $plan, $type, $post, $other, $fields, $warnings, $partial, $report, $images
+            $structure, $plan, $type, $post, $other, $fields, $warnings, $partial, $report, $images, $record->values
         );
         foreach ( $images as $field => $url ) {
-            $thumbnail = 0;
+            $thumbnail = $before = 0;
             $added = false;
             try {
-                $thumbnail = Media::resolve( $url, $added );
-                if ( $thumbnail !== (int) get_post_thumbnail_id( $saved ) ) {
-                    set_post_thumbnail( $saved, $thumbnail );
-                }
-                if ( $thumbnail !== (int) get_post_thumbnail_id( $saved ) ) {
-                    throw new RuntimeException( 'Could not set the featured image.' );
-                }
+                $key = $structure->imageFields()[ $field ];
+                $before = Media::assigned( $saved, $key );
+                $thumbnail = Media::resolve( $url, $added, $before );
+                Media::assign( $saved, $key, $thumbnail, $url );
                 $changed = true;
                 $report->fields[ $field ] = (string) wp_get_attachment_url( $thumbnail );
             } catch ( Throwable $error ) {
                 $warnings[ $field ] = 'Image skipped. ' . $error->getMessage();
             }
-            $report->asset( $field, $url, $thumbnail, $added, $warnings[ $field ] ?? '' );
+            $report->asset( $field, $url, $thumbnail, $added, $warnings[ $field ] ?? '', $before, $record->imageChoice['page'] ?? '' );
         }
         $status = $id ? ( $changed ? 'updated' : 'skipped' ) : 'created';
         $details = $report->details( $saved );
@@ -89,7 +92,7 @@ final class Writer {
     /** Commit the post only after a readback through the same mapped fields. */
     private function persist(
         Structure $structure, array $plan, string $type, array $post, array $other, array $fields,
-        array $pending, array $partial, RowResult $report, array $images
+        array $pending, array $partial, RowResult $report, array $images, array $incoming
     ): int {
         global $wpdb;
         $id = $plan['id'];
@@ -115,6 +118,11 @@ final class Writer {
                 && ! add_post_meta( $id, '_smp_import_key', $plan['key'] ) ) {
                 throw new RuntimeException( 'Could not store the source identity.' );
             }
+            // Only retain field names. Absent columns do not acknowledge a removal.
+            $marker = '_smp_import_fields_' . $plan['key'];
+            $known = get_post_meta( $id, $marker, true ) ?: [];
+            $supplied = array_keys( array_filter( $incoming, static fn( $v ) => '' !== trim( $v ) ) );
+            update_post_meta( $id, $marker, array_values( array_unique( array_merge( array_diff( $known, array_keys( $incoming ) ), $supplied ) ) ) );
             foreach ( $other as $target => $value ) {
                 FieldWriter::save( $structure, $id, $target, $value );
             }

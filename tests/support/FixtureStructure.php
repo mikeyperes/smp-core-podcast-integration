@@ -16,7 +16,12 @@ final class FixtureStructure extends Structure {
 
     /** Declare only portable columns. */
     public function definition(): array {
-        return [ 'id' => $this->id, 'title' => 'Ratings', 'columns' => [ 'name' => true, 'score' => false ] ];
+        return [ 'id' => $this->id, 'title' => 'Ratings', 'columns' => [ 'name' => true, 'score' => false, 'Cover' => false ] ];
+    }
+
+    /** Demonstrate a non-featured image stored by attachment ID. */
+    public function imageFields(): array {
+        return [ 'Cover' => 'cover_id' ];
     }
 
     /** Supply a user-facing label. */

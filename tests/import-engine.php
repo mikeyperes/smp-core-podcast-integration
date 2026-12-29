@@ -3,8 +3,12 @@
 use SMP\Podcast\Importer\{Engine, RunLock};
 use SMP\Podcast\Importer\Structures\{Episodes, Hosts};
 use SMP\Podcast\Tests\FixtureSource;
+use SMP\Podcast\Settings\ImportSettings;
 
 ( static function (): void {
+    check( 'publish' === ImportSettings::status(), 'New records default to Published' );
+    import_rejects( static fn() => ImportSettings::save( 'private' ), 'Choose Published', 'Unsupported creation status refused' );
+    ImportSettings::save( 'draft' );
     $GLOBALS['import_posts'] = [];
     $GLOBALS['sheet_cache'] = [];
     $GLOBALS['sheet_fetches'] = 0;
@@ -36,10 +40,17 @@ use SMP\Podcast\Tests\FixtureSource;
     import_rejects( static fn() => RunLock::execute( 'second', static fn() => [ 'done' => true ] ), 'Another import', 'Overlapping run blocked between batches' );
     $first = $engine->step( $ticket );
     check( ! $first['done'] && 1 === $first['processed'] && 1 === count( $GLOBALS['import_posts'] ), 'First request writes one draft and checkpoints' );
+    check( 'draft' === get_post_status( 91000 ) && $first['finished']['row']['record']['preview'], 'Draft creates an unpublished record' );
+    ImportSettings::save( 'publish' );
     delete_transient( 'smp_podcast_import_active' );
     $engine = new Engine( $source, new Hosts() );
+    check( 'publish' === $engine->overview()['last']['rows'][1]['publication'], 'Paused new row reflects the current choice' );
     check( 1 === $engine->overview()['last']['processed'], 'Interrupted state survives a new request' );
     $result = $engine->step( $ticket );
+    check( 'publish' === get_post_status( 91001 ) && ! $result['rows'][1]['record']['preview']
+        && get_permalink( 91001 ) === $result['rows'][1]['record']['url'] && 'draft' === get_post_status( 91000 ),
+        'Resume publishes only remaining creations without a new scan' );
+    ImportSettings::save( 'draft' );
     check( $result['done'] && 2 === $result['totals']['created'] && 2 === count( $GLOBALS['import_posts'] ), 'Resume completes remaining records only' );
     check( str_contains( $result['rows'][1]['reason'], 'Image skipped' ) && 'Beta' === get_post( 91001 )->post_title, 'Invalid image leaves the other fields written and reports the warning' );
     check( $engine->overview()['last'] === $result && $engine->step( $ticket ) === $result, 'Last report survives reload and duplicate completion' );

@@ -78,7 +78,10 @@ final class Dashboard implements ModuleInterface {
             'smp-podcast-admin',
             plugin_dir_url( SMP_PODCAST_PLUGIN_FILE ) . 'assets/admin.js',
             [],
-            Config::VERSION,
+            // Summary: serve the script matching this importer protocol.
+            // Issue: a cached admin tab could omit the pending review on an upgraded run.
+            // Solution: key the script to the deployed file as well as the plugin version.
+            Config::VERSION . '.' . filemtime( SMP_PODCAST_PLUGIN_ROOT . '/assets/admin.js' ),
             true
         );
         wp_localize_script(

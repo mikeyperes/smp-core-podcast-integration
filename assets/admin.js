@@ -165,6 +165,7 @@
             pair.append(cell);
         }
         field.append(pair);
+        if (change.keep) field.append(scanText('strong', 'Empty source · Keep site value'));
         return field;
     }
 
@@ -208,11 +209,8 @@
             body.append(note);
         }
         if (row.record) body.append(objectLine(panel, row.record, 'Record'));
-        for (const [field, value] of Object.entries(row.fields || {})) {
-            const line = scanText('div', '', 'smp-result-field');
-            line.append(scanText('strong', field), resultText(panel, value));
-            body.append(line);
-        }
+        for (const field of row.kept || []) body.append(scanText('strong', field + ' · Empty source · Site value kept'));
+        if (row.hasImages === false) body.append(scanText('strong', 'No image'));
         for (const asset of row.assets || []) {
             const line = scanText('div', '', 'smp-result-asset');
             line.append(scanText('strong', asset.field + ' · ' + asset.status + (asset.id ? ' #' + asset.id : '')));
@@ -221,16 +219,35 @@
                 note.classList.add('smp-scan-issue');
                 line.append(note);
             }
-            if (/^https?:\/\//i.test(asset.thumbnail || '')) {
+            const photo = asset.display || asset.url;
+            if (/^https?:\/\//i.test(photo || '')) {
                 const image = document.createElement('img');
                 image.alt = asset.field;
                 image.loading = 'lazy';
-                image.src = asset.thumbnail;
-                line.append(image);
+                // Summary: reserve a readable frame before starting the download.
+                // Issue: late images displaced the row being read during a run.
+                // Solution: fixed dimensions and contain fit keep the same space at both widths.
+                // Test: import-screen.php verifies the frame precedes the image request.
+                image.width = 300;
+                image.height = 240;
+                image.src = photo;
+                const full = resultLink(panel, asset.url, '');
+                full.append(image);
+                line.append(full);
             }
+            if (asset.previous?.url) line.append(scanText('span', 'Previous #' + asset.previous.id), resultLink(panel, asset.previous.url));
             if (asset.edit) line.append(resultLink(panel, asset.edit, 'Media library'));
             if (asset.url) line.append(resultLink(panel, asset.url));
-            if (asset.source) line.append(scanText('span', 'Source'), resultLink(panel, asset.source));
+            if (asset.page) line.append(scanText('span', 'Source'), resultLink(panel, asset.page));
+            if (asset.source) line.append(scanText('span', asset.page ? 'og:image' : 'Source'), resultLink(panel, asset.source));
+            for (const size of asset.sizes || []) {
+                line.append(scanText('strong', size.name + ' · ' + size.width + ' × ' + size.height), resultLink(panel, size.url));
+            }
+            body.append(line);
+        }
+        for (const [field, value] of Object.entries(row.fields || {})) {
+            const line = scanText('div', '', 'smp-result-field');
+            line.append(scanText('strong', field), resultText(panel, value));
             body.append(line);
         }
         for (const person of row.people || []) body.append(objectLine(panel, person, person.field + ' · ' + person.name));
@@ -260,12 +277,24 @@
         if (finished) heading.append(scanText('span', row.record ? 'Record #' + row.record.id : 'Details'));
         if (row.warning) heading.append(scanText('span', 'Warning', 'smp-scan-issue'));
         if (row.changes.length) heading.append(scanText('span', row.changes.length + (row.changes.length === 1 ? ' field' : ' fields')));
-        if (row.publication && !['problems', 'failed'].includes(row.status)) heading.append(scanText('span', row.publication));
+        if (row.publication && !['problems', 'failed'].includes(row.status)) {
+            const status = scanText('span', ({publish: 'Published', draft: 'Draft'})[row.publication] || row.publication);
+            if (row.status === 'new' || (row.status === 'pending' && !row.id)) status.dataset.smpNewStatus = '';
+            heading.append(status);
+        }
         for (const link of row.links || []) {
             heading.append(scanText('span', link.label, 'smp-link-note' + (link.warning ? ' smp-scan-issue' : '')));
         }
         item.append(heading);
         if (finished) item.append(rowDetails(panel, row));
+        if (!finished && row.imageChoice) {
+            const choice = row.imageChoice;
+            const origin = scanText('div', '', 'smp-result');
+            if (choice.page) origin.append(resultLink(panel, choice.page));
+            if (choice.url) origin.append(scanText('strong', choice.page ? 'og:image' : 'Source image'), resultLink(panel, choice.url));
+            else origin.append(scanText('span', choice.warning || 'No source image'));
+            item.append(origin);
+        }
         for (const change of row.changes) item.append(scanDifference(panel, change));
         return item;
     }
@@ -412,6 +441,8 @@
             const overview = await runners.get(panel).post(importAction, {phase: 'overview', provider: state.provider});
             if (scans.get(panel) !== state) return;
             state.sources = overview.sections;
+            const video = panel.querySelector('[data-smp-image-options] input');
+            if (video && !video.value && overview.testLink) video.value = overview.testLink;
             attribution(panel, state.sources);
             history(panel, overview.last);
             if (overview.last?.sections && !overview.last.done) {
@@ -592,7 +623,9 @@
         } else {
             runner.hideProgress();
             importActions(panel, run.done ? 'scan' : 'resume');
-            importStatus(panel, (run.done ? 'Completed' : 'Paused') + ' · ' + run.processed + ' of ' + run.total);
+            const suffix = run.recovery ? ' · Original source expired. Resume uses the current values shown below.' : '';
+            importStatus(panel, run.recoveryError || (run.done ? 'Completed' : 'Paused') + ' · ' + run.processed + ' of ' + run.total + suffix, !!run.recoveryError);
+            if (run.recoveryError) importActions(panel, 'scan');
         }
     }
 
@@ -605,10 +638,12 @@
         state.timer = setTimeout(async () => {
             if (!current()) return;
             try {
-                const overview = await runners.get(panel).post(importAction, {phase: 'overview', provider: state.provider});
+                const overview = await runners.get(panel).post(importAction, {phase: 'overview', poll: 1, provider: state.provider});
                 if (!current()) return;
                 if (overview.last?.token !== run.token) return resetScan(panel);
-                observeRun(panel, state, overview.last);
+                // Preserve the operator's read-only recovery review until a tab advances the cursor.
+                const hold = (run.recovery || run.recoveryError) && run.processed === overview.last.processed && !overview.last.working;
+                observeRun(panel, state, hold ? run : overview.last);
             } catch (error) {
                 if (!current()) return;
                 showRun(panel, state, run, false);
@@ -620,7 +655,7 @@
     // Show per-section progress while Core owns cancellation and checkpoint requests.
     async function runImport(panel, button) {
         const state = scans.get(panel);
-        if (!state || state.busy) return;
+        if (!state || state.busy || state.saving) return;
         const action = button.dataset.smpImport;
         const hadFocus = document.activeElement === button;
         const runner = runners.get(panel);
@@ -660,6 +695,9 @@
                     // Issue: an empty selection hid the full count and made every import opt-in.
                     // Solution: use server eligibility and preserve manual edits when returning from review.
                     // Test: import-live.php covers all four scan states.
+                    const link = panel.querySelector('[data-smp-image-options] input');
+                    const first = Object.values(state.scan.sections).flatMap(part => part.rows).find(row => row.imageChoice?.link);
+                    if (link) link.value = first?.imageChoice.link || '';
                     state.picked = new Set(state.scan.selected);
                     renderImport(panel, state, state.scan, 'scan');
                 }
@@ -687,7 +725,7 @@
                     showRun(panel, state, result, !result.done && !runner.cancelled());
                 };
                 progressStep(state.run);
-                const result = await runner.loop(importAction, {...payload, phase: 'step', ticket: state.run.token},
+                const result = await runner.loop(importAction, {...payload, phase: 'step', ticket: state.run.token, recovery: state.run.recovery || ''},
                     {maxSteps: state.run.total + 1, onStep: progressStep});
                 if (!current()) return;
                 if (!result.done) observeRun(panel, state, {...state.run, working: false});
@@ -712,10 +750,94 @@
         }
     }
 
+    // Save only the status field through Core and leave the run and scroll position intact.
+    async function savePublication(input) {
+        const panel = input.closest('[data-smp-scan]');
+        const state = scans.get(panel);
+        const status = input.closest('[data-smp-publication]').querySelector('[role="status"]');
+        const previous = Array.from(input.options).find(option => option.defaultSelected);
+        if (!state || state.busy || state.saving || !runners.has(panel)) {
+            input.value = previous.value;
+            status.textContent = 'Wait for the import or save the source first.';
+            return;
+        }
+        input.disabled = true;
+        state.saving = true;
+        status.textContent = 'Saving…';
+        try {
+            const saved = await runners.get(panel).post(importAction, {
+                phase: 'publication', provider: state.provider, publication: input.value
+            });
+            for (const option of input.options) option.defaultSelected = option.value === saved.publication;
+            input.value = saved.publication;
+            for (const model of [state.scan, state.review]) {
+                for (const section of Object.values(model?.sections || {})) {
+                    for (const row of section.rows) if (row.status === 'new') row.publication = saved.publication;
+                }
+            }
+            for (const label of panel.querySelectorAll('[data-smp-new-status]')) label.textContent = input.selectedOptions[0].text;
+            status.textContent = 'Saved';
+        } catch (error) {
+            input.value = previous.value;
+            status.textContent = error.message;
+        } finally {
+            input.disabled = false;
+            state.saving = false;
+        }
+    }
+
+    // Image tests share the authenticated runner but never scan, advance or save a record.
+    async function imageControl(input, test) {
+        const panel = input.closest('[data-smp-scan]');
+        const group = input.closest('[data-smp-image-options]');
+        const state = scans.get(panel);
+        const output = group.querySelector('[role="status"]');
+        const select = group.querySelector('select');
+        const button = group.querySelector('button');
+        const previous = Array.from(select.options).find(option => option.defaultSelected);
+        if (!state || state.busy || state.saving || !runners.has(panel)) {
+            select.value = previous.value;
+            output.textContent = 'Wait for the import or save the source first.';
+            return;
+        }
+        state.saving = true;
+        select.disabled = button.disabled = true;
+        output.textContent = test ? 'Checking…' : 'Saving…';
+        try {
+            const reply = await runners.get(panel).post(importAction, {
+                provider: state.provider, phase: test ? 'image-test' : 'image-mode',
+                mode: select.value, link: group.querySelector('input').value.trim()
+            });
+            if (test) {
+                const photo = document.createElement('img');
+                photo.alt = 'og:image';
+                photo.width = 300;
+                photo.height = 240;
+                photo.referrerPolicy = 'no-referrer';
+                photo.src = reply.url;
+                output.replaceChildren(resultLink(panel, reply.url), photo,
+                    scanText('strong', reply.width + ' × ' + reply.height + ' · ' + reply.type.toUpperCase()));
+            } else {
+                for (const option of select.options) option.defaultSelected = option.value === reply.imageMode;
+                select.value = reply.imageMode;
+                output.textContent = 'Saved';
+                if (state.scan && !state.run) resetScan(panel);
+            }
+        } catch (error) {
+            select.value = previous.value;
+            output.textContent = error.message;
+        } finally {
+            state.saving = false;
+            select.disabled = button.disabled = false;
+        }
+    }
+
     // An edited source invalidates both sections together.
     document.addEventListener('change', function (event) {
         const form = event.target.closest('.smp-settings');
         if (!form) return;
+        if (event.target.matches('[data-smp-image-options] select')) return imageControl(event.target, false);
+        if (event.target.matches('[data-smp-publication] select')) return savePublication(event.target);
         if (event.target.matches('[data-smp-pick]')) {
             const panel = event.target.closest('[data-smp-scan]');
             const state = scans.get(panel);
@@ -737,6 +859,11 @@
 
     // Core buttons do not submit the enclosing settings form.
     document.addEventListener('click', function (event) {
+        const test = event.target.closest('[data-smp-image-test]');
+        if (test) {
+            event.preventDefault();
+            return imageControl(test, true);
+        }
         const button = event.target.closest('[data-smp-import]');
         if (button && !button.disabled) runImport(button.closest('[data-smp-scan]'), button);
     });

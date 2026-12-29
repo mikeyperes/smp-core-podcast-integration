@@ -4,6 +4,7 @@ namespace SMP\Podcast\Admin;
 
 use Hexa\PluginCore\WpAdminAjax\{AjaxFailure, AjaxRequest};
 use SMP\Podcast\EpisodeSources\Registry;
+use SMP\Podcast\Settings\ImportSettings;
 use SMP\Podcast\Importer\{Engine, Source};
 
 /** Accept only stored providers and server-issued scan, review and run tickets. */
@@ -28,10 +29,13 @@ final class ImportController {
         $engine = self::engine( $request );
         $ticket = $request->text( 'ticket', '', 'post' );
         return match ( $request->text( 'phase', '', 'post' ) ) {
-            'overview' => $engine->overview(),
+            'image-mode' => ImportSettings::saveImage( $request->text( 'mode', '', 'post' ) ),
+            'image-test' => \SMP\Podcast\Importer\VideoImage::inspect( $request->text( 'link', '', 'post' ) ),
+            'publication' => ImportSettings::save( $request->text( 'publication', '', 'post' ) ),
+            'overview' => $engine->overview( $request->bool( 'poll', false, 'post' ) ),
             'review' => $engine->review( $ticket, explode( ',', $request->text( 'rows', '', 'post' ) ) ),
             'confirm' => $engine->confirm( $ticket ),
-            'step' => $engine->step( $ticket ),
+            'step' => $engine->step( $ticket, $request->text( 'recovery', '', 'post' ) ),
             default => throw new AjaxFailure( 'Choose an import step.' ),
         };
     }

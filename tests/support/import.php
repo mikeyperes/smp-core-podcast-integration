@@ -157,6 +157,16 @@ function get_attached_file( int $id ): string {
     return wp_attachment_is_image( $id ) ? __FILE__ : '';
 }
 
+/** Read committed fixture bytes for comparison. */
+function wp_get_original_image_path( int $id ): string {
+    return $GLOBALS['original_image_path'][ $id ] ?? get_attached_file( $id );
+}
+
+/* Supply the exact named derivatives, independently of image sizes registered today. */
+function wp_get_attachment_metadata( int $id ): array {
+    return $GLOBALS['fixture_metadata'][ $id ] ?? [];
+}
+
 /** Return a size-specific address distinct from the original file. */
 function wp_get_attachment_image_url( int $id, string $size, bool $icon = false ): string {
     return home_url( $size . '-' . $id . '.png' );

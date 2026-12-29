@@ -6,6 +6,11 @@ use SMP\Podcast\Tests\FixtureSource;
 
 ( static function (): void {
     clear_import_fixtures();
+    \SMP\Podcast\Settings\ImportSettings::save( 'draft' );
+    $GLOBALS['fixture_metadata'][808]['sizes'] = [
+        'medium' => [ 'width' => 300, 'height' => 225, 'file' => 'photo-medium.jpg' ],
+        'card' => [ 'width' => 600, 'height' => 400, 'file' => 'photo-card.jpg' ],
+    ];
     $url = 'https://example.test/source.jpg';
     $GLOBALS['import_media'] = [ 808 => $url ];
     update_post_meta( 808, '_source_url', $url );
@@ -55,6 +60,10 @@ use SMP\Podcast\Tests\FixtureSource;
     check( 808 === $asset['id'] && $asset['source'] === $url && $asset['url'] === wp_get_attachment_url( 808 )
         && $asset['edit'] === get_edit_post_link( 808 ) && $asset['thumbnail'] === wp_get_attachment_image_url( 808, 'thumbnail' )
         && 'reused' === $asset['status'], 'Reused media carries its ID, thumbnail, edit, file and source addresses' );
+    check( $row['hasImages'] && $asset['display'] === wp_get_attachment_image_url( 808, 'medium' )
+        && [ 'medium', 'card' ] === array_column( $asset['sizes'], 'name' )
+        && [ 'name' => 'card', 'width' => 600, 'height' => 400, 'url' => wp_get_attachment_image_url( 808, 'card' ) ] === $asset['sizes'][1],
+        'Created row has inline media and every generated size with its URL and dimensions' );
     $extra = new RowResult();
     $extra->asset( 'Cover', $url, 808, true );
     $extra->asset( 'Second file', $url, 808, false );
@@ -70,6 +79,7 @@ use SMP\Podcast\Tests\FixtureSource;
     // Resume in a fresh request and retain both the new and earlier receipts.
     $resumed = ( new Engine( $source ) )->step( $ticket );
     $second = $resumed['finished']['row'];
+    check( false === $second['hasImages'], 'A finished record with no image has an explicit empty state' );
     $paused = ( new Engine( $source ) )->overview()['last'];
     check( $paused['sections']['guests']['rows'][0] === $row && $paused['sections']['episodes']['rows'][0] === $second
         && 'pending' === $paused['sections']['episodes']['rows'][1]['status'] && ! $paused['working'],
@@ -103,12 +113,32 @@ use SMP\Podcast\Tests\FixtureSource;
     check( [ 'guests:1', 'guests:3' ] === $scan['selected'] && 'changed' === $scan['sections']['guests']['rows'][0]['status'],
         'New and changed are checked while unchanged and problem rows are excluded' );
     $GLOBALS['import_posts'][91000]->post_status = 'publish';
+    $restored = $engine->overview()['last']['sections']['guests']['rows'][0];
+    check( ! $restored['record']['preview'] && get_permalink( 91000 ) === $restored['record']['url']
+        && $restored['hasImages'] && $restored['assets'][0]['sizes'] === $asset['sizes'],
+        'An earlier stored receipt gets current public links and generated images on read' );
     $scan = $engine->scan();
     $ticket = $engine->review( $scan['token'], [ 'guests:1' ] )['token'];
     $engine->confirm( $ticket );
     $update = $engine->step( $ticket )['finished']['row'];
     check( 'updated' === $update['status'] && ! $update['record']['preview'] && get_permalink( 91000 ) === $update['record']['url']
         && [ 'Title_custom_field' => 'Editor' ] === $update['fields'], 'Updates report the public address and only fields actually changed' );
+    check( $update['hasImages'] && 'unchanged' === $update['assets'][0]['status'] && 808 === $update['assets'][0]['id']
+        && '' === $update['assets'][0]['source'] && $update['assets'][0]['sizes'] === $asset['sizes'],
+        'Updated row reports unchanged images without attributing a fetch to this run' );
+    $legacy = $update;
+    unset( $legacy['hasImages'], $legacy['assets'] );
+    $legacy['record']['url'] = get_preview_post_link( 91000 );
+    $legacy['record']['preview'] = true;
+    $legacy['status'] = 'skipped';
+    $legacy['publication'] = 'draft';
+    $history = new \SMP\Podcast\Importer\RunStore( 'history:' . serialize( array_keys( $last['sections'] ) ) );
+    $last['sections']['guests']['rows'][0] = $legacy;
+    $history->save( 'last', $last );
+    $read = ( new Engine( $source ) )->overview()['last']['sections']['guests']['rows'][0];
+    check( 'unchanged' === $read['assets'][0]['status'] && 'publish' === $read['publication']
+        && ! $read['record']['preview'] && $last === $history->read( 'last' ),
+        'Pre-upgrade skipped row is hydrated without rewriting its stored report' );
     // Model another save hook assigning a default while the explicit tags are saved.
     $assignDefault = static function ( int $id, array $terms, array $termIds, string $taxonomy ): void {
         if ( 'post_tag' === $taxonomy ) {
@@ -140,6 +170,7 @@ use SMP\Podcast\Tests\FixtureSource;
         && str_contains( $script, "'Review import (' + selected.size" ),
         'Screen uses the server selection for checkboxes and the initial review count' );
     unset( $GLOBALS['test_post_meta_values'][808]['_source_url'], $GLOBALS['test_post_meta_rows'][808]['_source_url'] );
+    unset( $GLOBALS['fixture_metadata'][808], $GLOBALS['test_options'][\SMP\Podcast\Settings\ImportSettings::OPTION] );
     unset( $GLOBALS['import_media'], $GLOBALS['test_attachment_urls'][808], $GLOBALS['import_terms'], $GLOBALS['import_assignments'] );
     clear_import_fixtures();
 } )();

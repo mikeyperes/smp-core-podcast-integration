@@ -24,7 +24,18 @@ final class Planner {
             $changes = [];
             $state = $reason ? 'problems' : 'new';
             if ( ! $reason && $id ) {
-                $changes = $structure->differences( $values( $id, array_keys( $record->values ) ), $record->values );
+                $current = $values( $id, array_keys( $record->values ) );
+                $changes = $structure->differences( $current, $record->values );
+                // Summary: distinguish removed values from unused optional columns.
+                // Issue: ignoring every blank hid source removals.
+                // Solution: acknowledge a previously supplied cell once and keep editorial data.
+                // Test: import-changes.php empties image and text cells and scans again.
+                $known = get_post_meta( $id, '_smp_import_fields_' . $match['key'], true ) ?: [];
+                foreach ( $record->values as $field => $value ) {
+                    if ( '' === trim( $value ) && in_array( $field, $known, true ) && '' !== (string) ( $current[ $field ] ?? '' ) ) {
+                        $changes[] = [ 'field' => $field, 'site' => $current[ $field ], 'source' => '', 'keep' => true ];
+                    }
+                }
                 $state = $changes ? 'changed' : 'unchanged';
             }
             ++$totals[ $state ];
@@ -32,7 +43,7 @@ final class Planner {
                 'row' => $n, 'label' => $label ?: $record->context, 'status' => $state,
                 'reason' => $reason, 'changes' => $changes, 'id' => $id, 'key' => $match['key'] ?? '',
                 'publication' => $id ? $match['status'] : $structure->status( $record->values ),
-            ];
+            ] + ( $record->imageChoice ? [ 'imageChoice' => $record->imageChoice ] : [] );
         }
         return [ 'totals' => $totals, 'rows' => $rows, 'problem' => $data->problem ];
     }

@@ -9,9 +9,59 @@ final class Media {
     private const LIMIT = 8388608;
 
     /** Compare a local attachment with the address it was fetched from. */
-    public static function original( int $id ): string {
-        $thumbnail = get_post_thumbnail_id( $id );
-        return $thumbnail ? ( get_post_meta( $thumbnail, '_source_url', true ) ?: ( get_the_post_thumbnail_url( $id, 'full' ) ?: '' ) ) : '';
+    public static function original( int $id, string $key = '' ): string {
+        $media = self::assigned( $id, $key );
+        if ( ! $media ) {
+            return '';
+        }
+        $saved = get_post_meta( $id, '_smp_image_source_' . $key, true );
+        if ( ( $saved['id'] ?? 0 ) === $media ) {
+            return $saved['url'];
+        }
+        return (string) ( get_post_meta( $media, '_source_url', true ) ?: wp_get_attachment_url( $media ) );
+    }
+
+    /** Read the mapped attachment without assuming every image is featured. */
+    public static function assigned( int $id, string $key ): int {
+        return (int) ( '' === $key ? get_post_thumbnail_id( $id ) : get_post_meta( $id, $key, true ) );
+    }
+
+    /** Remember the address on this assignment, without renaming a shared library item. */
+    public static function assign( int $id, string $key, int $media, string $url ): void {
+        if ( $media !== self::assigned( $id, $key ) ) {
+            if ( '' === $key ) {
+                set_post_thumbnail( $id, $media );
+            } else {
+                update_post_meta( $id, $key, $media );
+            }
+        }
+        if ( $media !== self::assigned( $id, $key ) ) {
+            throw new RuntimeException( 'Could not set the image.' );
+        }
+        update_post_meta( $id, '_smp_image_source_' . $key, wp_slash( [ 'id' => $media, 'url' => $url ] ) );
+        if ( self::original( $id, $key ) !== $url ) {
+            throw new RuntimeException( 'Could not verify the image address.' );
+        }
+    }
+
+    /** Check the assigned file and recorded download fingerprints without scanning the library. */
+    private static function identical( int $current, string $digest ): int {
+        // Summary: reuse identical image bytes across distinct URLs.
+        // Issue: URL-only matching sideloaded a duplicate after a source changed its address.
+        // Solution: check the current original and indexed import candidates before adding a file.
+        // Test: import-changes.php exercises new addresses with identical bytes.
+        $ids = get_posts( [ 'post_type' => 'attachment', 'post_status' => 'inherit', 'fields' => 'ids',
+            'meta_key' => '_smp_image_digest', 'meta_value' => $digest, 'posts_per_page' => 5 ] );
+        foreach ( array_unique( array_merge( [ $current ], $ids ) ) as $candidate ) {
+            if ( ! $candidate || ! wp_attachment_is_image( $candidate ) ) {
+                continue;
+            }
+            $file = wp_get_original_image_path( $candidate ) ?: get_attached_file( $candidate );
+            if ( $file && is_readable( $file ) && hash_file( 'sha256', $file ) === $digest ) {
+                return (int) $candidate;
+            }
+        }
+        return 0;
     }
 
     /** Require supported, decodable image data even after a successful redirect. */
@@ -34,8 +84,17 @@ final class Media {
         };
     }
 
+    /** Inspect and import the same size-limited response using WordPress safe redirects. */
+    public static function download( string $url ): string {
+        $response = wp_safe_remote_get( $url, [ 'timeout' => 10, 'redirection' => 3, 'limit_response_size' => self::LIMIT + 1 ] );
+        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+            throw new RuntimeException( 'Image not found or download failed.' );
+        }
+        return wp_remote_retrieve_body( $response );
+    }
+
     /** Reuse local media by URL before making any request. */
-    public static function resolve( string $url, ?bool &$added = null ): int {
+    public static function resolve( string $url, ?bool &$added = null, int $current = 0 ): int {
         $added = false;
         if ( ! current_user_can( 'upload_files' ) || ! wp_http_validate_url( $url ) ) {
             throw new RuntimeException( 'Check the image link and upload permission.' );
@@ -46,15 +105,18 @@ final class Media {
                 'meta_key' => '_source_url', 'meta_value' => $url, 'posts_per_page' => 1 ] );
             $existing = $ids[0] ?? 0;
         }
-        if ( $existing && wp_attachment_is_image( $existing ) && is_file( get_attached_file( $existing ) ) ) {
+        // Database collations can match a different case-sensitive path or query.
+        if ( $existing && in_array( $url, [ wp_get_attachment_url( $existing ), get_post_meta( $existing, '_source_url', true ) ], true )
+            && wp_attachment_is_image( $existing ) && is_file( get_attached_file( $existing ) ) ) {
             return (int) $existing;
         }
-        $response = wp_safe_remote_get( $url, [ 'timeout' => 10, 'redirection' => 3, 'limit_response_size' => self::LIMIT + 1 ] );
-        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
-            throw new RuntimeException( 'Image not found or download failed.' );
-        }
-        $bytes = wp_remote_retrieve_body( $response );
+        $bytes = self::download( $url );
         $extension = self::extension( $bytes );
+        $digest = hash( 'sha256', $bytes );
+        $same = self::identical( $current, $digest );
+        if ( $same ) {
+            return $same;
+        }
         require_once ABSPATH . 'wp-admin/includes/file.php';
         require_once ABSPATH . 'wp-admin/includes/media.php';
         require_once ABSPATH . 'wp-admin/includes/image.php';
@@ -77,6 +139,7 @@ final class Media {
                 wp_delete_attachment( $id, true );
                 throw new RuntimeException( 'Could not save the image address.' );
             }
+            update_post_meta( $id, '_smp_image_digest', $digest );
             $added = true;
             return (int) $id;
         } finally {

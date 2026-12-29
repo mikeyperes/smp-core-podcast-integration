@@ -5,6 +5,8 @@ namespace SMP\Podcast\Admin;
 use Hexa\PluginCore\WpAdminComponents\{CoreUi, DynamicButton, TaskRunner};
 use SMP\Podcast\EpisodeSources\Registry;
 use SMP\Podcast\Importer\Source;
+use SMP\Podcast\Settings\ImportSettings;
+use Hexa\PluginCore\Fields\Renderer;
 
 /** The panel is independent of the surrounding settings form's save action. */
 final class ScanPanel {
@@ -20,6 +22,38 @@ final class ScanPanel {
         ] );
     }
 
+    /** Render a native Core field outside the source settings payload. */
+    private static function publication( Source $source ): string {
+        ob_start();
+        Renderer::field( [
+            'type' => 'select', 'label' => 'New records', 'required' => true,
+            'name' => ImportSettings::OPTION, 'choices' => ImportSettings::CHOICES,
+        ], ImportSettings::status(), ImportSettings::OPTION . '_' . $source->id(), 0 );
+        return '<div data-smp-publication>' . ob_get_clean() . '<span role="status"></span></div>';
+    }
+
+    /** Show a Core setting and a read-only probe only for a registered image provider. */
+    private static function imageOptions( Source $source ): string {
+        foreach ( \SMP\Podcast\Importer\Catalog::all() as $type ) {
+            $map = $type->imagePage();
+            if ( ! $map ) {
+                continue;
+            }
+            ob_start();
+            Renderer::field( [
+                'type' => 'select', 'label' => $map['label'], 'required' => true,
+                'name' => ImportSettings::IMAGE_OPTION, 'choices' => ImportSettings::IMAGE_CHOICES,
+            ], ImportSettings::imageMode(), ImportSettings::IMAGE_OPTION . '_' . $source->id(), 0 );
+            Renderer::field( [ 'type' => 'text', 'name' => 'video_link', 'label' => 'Video link' ],
+                '', 'smp_video_link_' . $source->id(), 0 );
+            return '<div data-smp-image-options>' . ob_get_clean()
+                . DynamicButton::render( [ 'label' => 'Test', 'render_assets' => false,
+                    'attrs' => [ 'data-smp-image-test' => '1' ] ] )
+                . '<div role="status" class="smp-result"></div></div>';
+        }
+        return '';
+    }
+
     /** Provide accessible labels and templates without embedding private source data. */
     public static function render( Source $source ): string {
         $badges = '';
@@ -31,6 +65,7 @@ final class ScanPanel {
         $body = '<section id="' . esc_attr( $id ) . '" class="smp-scan hpc-runner-app" data-smp-scan data-saved-source="'
             . esc_attr( Registry::selected() ) . '" aria-label="Sync / Import">'
             . '<div class="smp-scan-provider">' . esc_html( $source->label() ) . '</div>'
+            . self::publication( $source ) . self::imageOptions( $source )
             . '<div data-smp-attribution></div>'
             // Summary: share one position for all actions and progress above the list.
             // Issue: replacing a long selection left the next step far from the pressed control.

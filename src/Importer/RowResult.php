@@ -2,9 +2,12 @@
 /** Collect verified field and object details without retaining private importer snapshots. */
 namespace SMP\Podcast\Importer;
 
+use SMP\Podcast\Importer\Structures\Structure;
+
 /** Shared report format for each structure and its registered destination kinds. */
 final class RowResult {
     public array $fields = [];
+    public array $kept = [];
     public array $assets = [];
     public array $people = [];
     public array $terms = [];
@@ -20,7 +23,7 @@ final class RowResult {
     }
 
     /** Report each actual attachment, including files added before a later assignment failed. */
-    public function asset( string $field, string $source, int $id, bool $added, string $reason = '' ): void {
+    public function asset( string $field, string $source, int $id, bool $added, string $reason = '', int $before = 0, string $page = '' ): void {
         $asset = [ 'field' => $field, 'source' => $source, 'reason' => $reason, 'status' => 'skipped' ];
         if ( $id ) {
             $asset['status'] = $added ? 'added' : 'reused';
@@ -30,7 +33,79 @@ final class RowResult {
                 'thumbnail' => (string) wp_get_attachment_image_url( $id, 'thumbnail', true ),
             ];
         }
+        if ( $page ) {
+            $asset['page'] = $page;
+        }
+        if ( $before ) {
+            $asset['previous'] = [ 'id' => $before, 'url' => (string) wp_get_attachment_url( $before ) ];
+        }
         $this->assets[] = $asset;
+    }
+
+    /** Read only the derivatives WordPress actually generated, including custom sizes. */
+    private static function sizes( int $id ): array {
+        $sizes = [];
+        foreach ( wp_get_attachment_metadata( $id )['sizes'] ?? [] as $name => $size ) {
+            if ( empty( $size['file'] ) || empty( $size['width'] ) || empty( $size['height'] ) ) {
+                continue;
+            }
+            $sizes[] = [
+                'name' => $name, 'width' => (int) $size['width'], 'height' => (int) $size['height'],
+                'url' => (string) wp_get_attachment_image_url( $id, $name ),
+            ];
+        }
+        return $sizes;
+    }
+
+    /** Join the record's current attachments to this row's original media actions. */
+    private static function images( Structure $type, int $id, array $actions ): array {
+        $images = $skipped = $written = [];
+        foreach ( $actions as $action ) {
+            if ( empty( $action['id'] ) || ! empty( $action['reason'] ) ) {
+                $skipped[] = $action;
+            } else {
+                $written[ $action['field'] ][ $action['id'] ] = $action;
+            }
+        }
+        foreach ( $type->imageFields() as $field => $key ) {
+            $ids = '' === $key ? [ get_post_thumbnail_id( $id ) ] : (array) get_post_meta( $id, $key, true );
+            foreach ( array_unique( array_map( 'intval', $ids ) ) as $media ) {
+                if ( ! $media || ! wp_attachment_is_image( $media ) ) {
+                    continue;
+                }
+                $action = $written[ $field ][ $media ] ?? [];
+                $images[] = [
+                    'field' => $field, 'id' => $media, 'status' => $action['status'] ?? 'unchanged',
+                    'source' => $action['source'] ?? '', 'reason' => '',
+                    'edit' => (string) get_edit_post_link( $media, 'raw' ), 'url' => (string) wp_get_attachment_url( $media ),
+                    'thumbnail' => (string) wp_get_attachment_image_url( $media, 'thumbnail' ),
+                    'page' => $action['page'] ?? '',
+                    'previous' => $action['previous'] ?? null,
+                    'display' => (string) wp_get_attachment_image_url( $media, 'medium' ), 'sizes' => self::sizes( $media ),
+                ];
+            }
+        }
+        return [ 'assets' => array_merge( $images, $skipped ), 'hasImages' => (bool) $images ];
+    }
+
+    /** Refresh public links and images without mutating the stored receipt or replaying its write. */
+    public static function display( Structure $type, array $row ): array {
+        // Summary: resolve media independently of changed fields.
+        // Issue: unchanged photos and newly published addresses were absent from earlier receipts.
+        // Solution: join by field and attachment ID on read, keeping only the action from the receipt.
+        // Test: import-live.php exercises historical rows, unchanged media and public links.
+        $id = (int) ( $row['record']['id'] ?? $row['id'] ?? 0 );
+        if ( ! $id || ! get_post( $id ) || 'pending' === $row['status'] ) {
+            return $row;
+        }
+        $row['record'] = self::record( $id );
+        $row['publication'] = get_post_status( $id );
+        foreach ( $row['people'] ?? [] as $index => $person ) {
+            if ( ! empty( $person['id'] ) && get_post( $person['id'] ) ) {
+                $row['people'][ $index ] = self::record( $person['id'] ) + $person;
+            }
+        }
+        return self::images( $type, $id, $row['assets'] ?? [] ) + $row;
     }
 
     /** Keep the relationship role even when two fields link to the same person. */
@@ -58,7 +133,7 @@ final class RowResult {
 
     /** Keep the same serializable result in the receipt, live reply and last report. */
     public function details( int $id ): array {
-        return [ 'record' => self::record( $id ), 'fields' => $this->fields, 'assets' => $this->assets,
+        return [ 'record' => self::record( $id ), 'kept' => $this->kept, 'fields' => $this->fields, 'assets' => $this->assets,
             'people' => $this->people, 'terms' => $this->terms ];
     }
 }

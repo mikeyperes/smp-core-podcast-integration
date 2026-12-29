@@ -220,6 +220,9 @@ function delete_transient( string $key ): bool { unset( $GLOBALS['sheet_cache'][
 /** Count outbound requests and provide a deterministic first row. */
 function wp_safe_remote_get( string $url, array $args ): array|WP_Error {
     ++$GLOBALS['sheet_fetches'];
+    if ( isset( $GLOBALS['image_http'][ $url ] ) ) {
+        return $GLOBALS['image_http'][ $url ];
+    }
     if ( str_ends_with( $url, '/edit' ) && isset( $GLOBALS['title_response'] ) ) {
         ++$GLOBALS['title_requests'];
         return $GLOBALS['title_response'];
@@ -547,6 +550,7 @@ require $root . '/tests/import-rollback.php';
 require $root . '/tests/import-title.php';
 require $root . '/tests/import-screen.php';
 require $root . '/tests/import-live.php';
+require $root . '/tests/import-changes.php';
 $GLOBALS['test_options'] = $source_options;
 check( 'group_6844c5d5cf57f' === $episode['key'], 'episode ACF group key is stable' );
 check( 'group_6848b7b0247cc' === $options['key'], 'options ACF group key is stable' );

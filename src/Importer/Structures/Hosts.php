@@ -14,6 +14,11 @@ final class Hosts extends Structure {
         return [ 'id' => 'guests', 'title' => 'Host columns', 'columns' => Fields::GUESTS ];
     }
 
+    /** This source schema maps a single featured attachment. */
+    public function imageFields(): array {
+        return [ 'Image Featured' => '' ];
+    }
+
     /** Apply contact rules only to profile records. */
     public function validate( array $row ): string {
         if ( '' !== ( $row['email'] ?? '' ) && ! filter_var( $row['email'], FILTER_VALIDATE_EMAIL ) ) {

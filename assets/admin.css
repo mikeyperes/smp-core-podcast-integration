@@ -187,6 +187,10 @@
 .smp-scan .smp-scan-issue { color: #a12820; font-weight: 600; }
 .smp-scan .smp-scan-field { margin: 2px 0 16px; }
 .smp-scan .smp-scan-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; }
+/* Pair the two values inside one field when both fit. */
+@media (min-width: 900px) {
+    .smp-scan .smp-scan-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .smp-scan .smp-scan-pair > div { flex: 1 1 16rem; padding: 12px; border-radius: 6px; background: #f5f6f7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .smp-scan .smp-scan-pair > div + div { background: #eef5ff; }
 .smp-scan .smp-scan-pair strong { display: block; margin-bottom: 6px; color: #445368; }
@@ -492,4 +496,11 @@
 .smp-scan .smp-result > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .smp-scan .smp-result-field { white-space: pre-wrap; }
 .smp-scan .smp-result a { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
-.smp-scan .smp-result img { width: 72px; height: 72px; object-fit: contain; border-radius: 4px; }
+/* A late image never changes the height of the open record. */
+.smp-scan .smp-result img { display: block; width: 300px; max-width: 100%; height: 240px; object-fit: contain; object-position: left center; border-radius: 4px; }
+.smp-scan .smp-result-asset { min-width: 0; overflow-wrap: anywhere; }
+.smp-scan [data-smp-image-options] { display: flex; flex-direction: column; gap: 8px; }
+.smp-scan [data-smp-image-options] :is(select, input) { width: 100%; max-width: none; }
+.smp-scan [data-smp-image-options] .hexa-field, .smp-scan [data-smp-publication] .hexa-field { display: flex; flex-direction: column; gap: 6px; }
+.smp-scan [data-smp-publication] select { width: 100%; max-width: none; }
+.smp-scan [data-smp-publication] [role="status"] { display: block; min-height: 1.6em; }

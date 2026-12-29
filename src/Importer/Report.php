@@ -13,6 +13,9 @@ final class Report {
                 'total' => 0, 'processed' => 0 ];
             foreach ( $plan['rows'] as $row ) {
                 $n = $row['row'];
+                if ( ! empty( $row['imageChoice']['link'] ) ) {
+                    $run['testLink'] ??= $row['imageChoice']['link'];
+                }
                 if ( isset( $selected[ $id . ':' . $n ] ) ) {
                     $run['pending'][] = [ $id, $n ];
                     ++$part['total'];
@@ -22,7 +25,7 @@ final class Report {
                     ++$part['totals'][ $status ];
                 }
                 $part['rows'][ $n ] = [
-                    'row' => $n, 'label' => $row['label'], 'status' => $status,
+                    'row' => $n, 'label' => $row['label'], 'status' => $status, 'id' => $row['id'] ?? 0,
                     'publication' => $row['publication'], 'reason' => $row['reason'] ?: ( 'skipped' === $status
                         ? ( 'unchanged' === $row['status'] ? 'Unchanged' : 'Not selected' ) : '' ), 'changes' => [],
                 ];

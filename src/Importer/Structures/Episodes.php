@@ -20,6 +20,16 @@ final class Episodes extends Structure {
         return [ 'id' => 'episodes', 'title' => 'Episode columns', 'columns' => Fields::EPISODES ];
     }
 
+    /** This source schema maps a single featured attachment. */
+    public function imageFields(): array {
+        return [ 'Image Featured' => '' ];
+    }
+
+    /** Let the video page supply the featured attachment through the shared media path. */
+    public function imagePage(): array {
+        return [ 'field' => 'Image Featured', 'link' => 'urls_youtube', 'label' => 'YouTube featured image' ];
+    }
+
     /** Both relationship fields point at the same registered profile structure. */
     public function references(): array {
         return [ 'guest' => 'guests', 'host' => 'guests' ];
@@ -176,7 +186,8 @@ final class Episodes extends Structure {
     /** Equate watch links, short links and bare IDs for the same video. */
     protected function comparable( string $column, string $value ): string {
         if ( in_array( $column, [ 'guest', 'host' ], true ) ) {
-            return $this->name( implode( ', ', $this->names( $value ) ) );
+            // Match the resolver's ordered unique people.
+            return implode( ', ', array_unique( array_map( [ $this, 'name' ], $this->names( $value ) ) ) );
         }
         if ( 'urls_youtube' === $column ) {
             return VideoSourceResolver::video_id( $value ) ?: trim( $value );
