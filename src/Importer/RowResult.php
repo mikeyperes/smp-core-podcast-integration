@@ -23,7 +23,7 @@ final class RowResult {
     }
 
     /** Report each actual attachment, including files added before a later assignment failed. */
-    public function asset( string $field, string $source, int $id, bool $added, string $reason = '', int $before = 0, string $page = '' ): void {
+    public function asset( string $field, string $source, int $id, bool $added, string $reason = '', int $before = 0, array $origin = [] ): void {
         $asset = [ 'field' => $field, 'source' => $source, 'reason' => $reason, 'status' => 'skipped' ];
         if ( $id ) {
             $asset['status'] = $added ? 'added' : 'reused';
@@ -33,8 +33,9 @@ final class RowResult {
                 'thumbnail' => (string) wp_get_attachment_image_url( $id, 'thumbnail', true ),
             ];
         }
-        if ( $page ) {
-            $asset['page'] = $page;
+        if ( isset( $origin['page'] ) ) {
+            $asset['page'] = $origin['page'];
+            $asset['provider'] = $origin['provider'] ?? 'og:image';
         }
         if ( $before ) {
             $asset['previous'] = [ 'id' => $before, 'url' => (string) wp_get_attachment_url( $before ) ];
@@ -79,7 +80,7 @@ final class RowResult {
                     'source' => $action['source'] ?? '', 'reason' => '',
                     'edit' => (string) get_edit_post_link( $media, 'raw' ), 'url' => (string) wp_get_attachment_url( $media ),
                     'thumbnail' => (string) wp_get_attachment_image_url( $media, 'thumbnail' ),
-                    'page' => $action['page'] ?? '',
+                    'page' => $action['page'] ?? '', 'provider' => $action['provider'] ?? '',
                     'previous' => $action['previous'] ?? null,
                     'display' => (string) wp_get_attachment_image_url( $media, 'medium' ), 'sizes' => self::sizes( $media ),
                 ];

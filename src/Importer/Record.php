@@ -6,28 +6,48 @@ namespace SMP\Podcast\Importer;
 final class Record {
     public array $imageChoice = [];
 
-    /** Resolve the mapped page before comparison, preserving a warning on optional failure. */
-    public function prepareImage( Structures\Structure $type ): void {
+    /** Ask for a video image only after matching and validating the destination. */
+    public function imageRequest( Structures\Structure $type, int $id ): string {
         $mapping = $type->imagePage();
         if ( ! $mapping || $this->error || $this->imageChoice ) {
-            return;
+            return '';
         }
         $field = $mapping['field'];
-        $page = trim( $this->values[ $mapping['link'] ] ?? '' );
+        $link = trim( $this->values[ $mapping['link'] ] ?? '' );
         $url = trim( $this->values[ $field ] ?? '' );
         $mode = \SMP\Podcast\Settings\ImportSettings::imageMode();
-        $this->imageChoice = compact( 'field', 'url' ) + [ 'link' => $page ];
-        if ( ! $page || 'off' === $mode || ( 'missing' === $mode && $url ) ) {
-            return;
+        $this->imageChoice = compact( 'field', 'url', 'link' );
+        if ( ! $link || 'off' === $mode || ( 'missing' === $mode && $url ) ) {
+            return '';
         }
-        try {
-            $found = VideoImage::find( $page );
-            $this->imageChoice = $found + $this->imageChoice;
-            $this->values[ $field ] = $found['url'];
-        } catch ( \Hexa\PluginCore\WpAdminAjax\AjaxFailure $error ) {
+        // Summary: protect editorial images when filling a gap.
+        // Issue: a blank source cell could replace an assigned site photo.
+        // Solution: check the matched attachment before requesting a derived image.
+        // Test: import-changes.php compares missing and always with an existing photo.
+        if ( 'missing' === $mode && $id && Media::assigned( $id, $type->imageFields()[ $field ] ) ) {
+            $this->imageChoice['retained'] = true;
+            return '';
+        }
+        return $link;
+    }
+
+    /** Apply the reviewed answer without treating a derived URL as an original source cell. */
+    public function applyImage( array $answer ): void {
+        $field = $this->imageChoice['field'];
+        $this->imageChoice = $answer + $this->imageChoice;
+        if ( isset( $answer['warning'] ) ) {
             unset( $this->values[ $field ] );
             $this->imageChoice['url'] = '';
-            $this->imageChoice['warning'] = $error->getMessage();
+        } else {
+            $this->values[ $field ] = $answer['url'];
+        }
+    }
+
+    /** Resolve a legacy row whose checkpoint predates scan-time image choices. */
+    public function prepareImage( Structures\Structure $type, int $id = 0 ): void {
+        $link = $this->imageRequest( $type, $id );
+        if ( $link ) {
+            $this->applyImage( VideoImage::lookup( [ $link ] )[ VideoImage::page( $link ) ] );
         }
     }
 

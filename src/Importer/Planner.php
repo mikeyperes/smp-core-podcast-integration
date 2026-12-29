@@ -7,11 +7,14 @@ use SMP\Podcast\Importer\Structures\Structure;
 /** Produce a complete, deterministic plan without changing the site. */
 final class Planner {
     /** Supply fixture readers for isolated tests, or read only this structure in WordPress. */
-    public static function compare( Structure $structure, Dataset $data, string $scope, ?iterable $site = null, ?callable $values = null ): array {
+    public static function compare(
+        Structure $structure, Dataset $data, string $scope, ?iterable $site = null, ?callable $values = null,
+        ?array &$answers = null, bool $replay = false
+    ): array {
         $values ??= [ $structure, 'values' ];
         $matches = $data->problem || ! $data->records ? [] : Matcher::resolve( $structure, $data, $site ?? $structure->records(), $scope );
         $totals = [ 'new' => 0, 'changed' => 0, 'unchanged' => 0, 'problems' => 0 ];
-        $rows = [];
+        $rows = $reasons = $requests = [];
         foreach ( $data->records as $n => $record ) {
             $match = $matches[ $n ] ?? [];
             $id = $match['id'] ?? 0;
@@ -20,6 +23,29 @@ final class Planner {
             if ( ! $reason ) {
                 $reason = '' === trim( $label ) || '' === $record->identity ? 'Missing ' . $structure->heading()
                     : ( $match['reason'] ?: $structure->validate( $record->values ) );
+            }
+            $reasons[ $n ] = $reason;
+            if ( ! $reason && null !== $answers ) {
+                $link = $record->imageRequest( $structure, $id );
+                if ( $link ) {
+                    $requests[ $n ] = VideoImage::page( $link );
+                }
+            }
+        }
+        // Summary: keep a single answer per video throughout a scan.
+        // Issue: a later watch response could invalidate a previously reviewed import.
+        // Solution: deduplicate eligible requests and replay the saved answers during confirmation.
+        // Test: import-changes.php changes the remote answer after scan and counts requests.
+        if ( $requests && ! $replay ) {
+            $answers += VideoImage::lookup( array_diff( array_unique( $requests ), array_keys( $answers ) ) );
+        }
+        foreach ( $data->records as $n => $record ) {
+            $match = $matches[ $n ] ?? [];
+            $id = $match['id'] ?? 0;
+            $label = $record->values[ $structure->heading() ] ?? '';
+            $reason = $reasons[ $n ];
+            if ( isset( $requests[ $n ] ) ) {
+                $record->applyImage( $answers[ $requests[ $n ] ] ?? [ 'warning' => 'Image selection changed. Scan again.' ] );
             }
             $changes = [];
             $state = $reason ? 'problems' : 'new';

@@ -7,7 +7,7 @@ use Hexa\PluginCore\WpAdminAjax\AjaxFailure;
 /** Validate the option independently of the source and any outstanding checkpoint. */
 final class ImportSettings {
     public const IMAGE_OPTION = 'smp_core_podcast_integration_video_image';
-    public const IMAGE_CHOICES = [ 'missing' => 'When the source has no image', 'always' => 'Always', 'off' => 'Off' ];
+    public const IMAGE_CHOICES = [ 'missing' => 'When both source and record have no image', 'always' => 'Always', 'off' => 'Off' ];
 
     /** Enable extraction only after an administrator chooses it on the site. */
     public static function imageMode(): string {

@@ -69,4 +69,4 @@ The player script contains no fetch, swap, head or asset synchronization. Base T
 
 The existing dashboard handles load assets/admin.css and assets/admin.js on the plugin settings screen. Core supplies TaskRunner for direct and AJAX-mounted tabs. Import logic starts only inside Sync / Import. No public asset handles were added. Verify the homepage, a published article, the podcast page and the signed-in settings tab before and after deployment.
 
-Sync / Import photo results and image tests reuse the settings screen’s admin.js and admin.css. No additional visitor assets are loaded.
+Sync / Import photo results and image tests reuse the settings screen’s admin.js and admin.css. Photo links omit the text-link arrow. Test uses its intrinsic button width and shows the image provider. No additional visitor assets are loaded.

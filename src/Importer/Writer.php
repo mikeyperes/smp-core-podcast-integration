@@ -79,7 +79,8 @@ final class Writer {
             } catch ( Throwable $error ) {
                 $warnings[ $field ] = 'Image skipped. ' . $error->getMessage();
             }
-            $report->asset( $field, $url, $thumbnail, $added, $warnings[ $field ] ?? '', $before, $record->imageChoice['page'] ?? '' );
+            $origin = $field === ( $record->imageChoice['field'] ?? '' ) ? $record->imageChoice : [];
+            $report->asset( $field, $url, $thumbnail, $added, $warnings[ $field ] ?? '', $before, $origin );
         }
         $status = $id ? ( $changed ? 'updated' : 'skipped' ) : 'created';
         $details = $report->details( $saved );
@@ -121,6 +122,10 @@ final class Writer {
             // Only retain field names. Absent columns do not acknowledge a removal.
             $marker = '_smp_import_fields_' . $plan['key'];
             $known = get_post_meta( $id, $marker, true ) ?: [];
+            // A video-derived value never counts as a source cell that was later emptied.
+            if ( isset( $plan['imageChoice']['provider'] ) ) {
+                $incoming[ $plan['imageChoice']['field'] ] = '';
+            }
             $supplied = array_keys( array_filter( $incoming, static fn( $v ) => '' !== trim( $v ) ) );
             update_post_meta( $id, $marker, array_values( array_unique( array_merge( array_diff( $known, array_keys( $incoming ) ), $supplied ) ) ) );
             foreach ( $other as $target => $value ) {

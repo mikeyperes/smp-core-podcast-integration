@@ -185,21 +185,18 @@ final class Engine {
     /** Read available records without turning an unreadable section into a successful empty one. */
     private function read( Structure $type ): Dataset {
         try {
-            $data = $this->source->read( $type );
-            foreach ( $data->records as $record ) {
-                $record->prepareImage( $type );
-            }
-            return $data;
+            // Fingerprint the raw source before adding optional media choices.
+            return $this->source->read( $type );
         } catch ( AjaxFailure $error ) {
             return new Dataset( [], $error->getMessage() );
         }
     }
 
     /** Use the same classification and reference lookup for scan and confirmation. */
-    private function plan( string $id, Dataset $data, array $sections ): array {
+    private function plan( string $id, Dataset $data, array $sections, array &$answers, bool $replay = false ): array {
         $type = $this->types[ $id ];
         try {
-            $plan = Planner::compare( $type, $data, $this->scopes[ $id ] );
+            $plan = Planner::compare( $type, $data, $this->scopes[ $id ], answers: $answers, replay: $replay );
             return Dependencies::annotate( $type, $data, $plan, $this->types, $sections );
         } catch ( AjaxFailure $error ) {
             return Planner::compare( $type, new Dataset( [], $error->getMessage() ), $this->scopes[ $id ] );
@@ -210,6 +207,7 @@ final class Engine {
     public function scan( bool $incremental = false, string $ticket = '' ): array {
         $scan = $ticket ? $this->store->requireTicket( 'reading', $ticket )
             : [ 'token' => bin2hex( random_bytes( 16 ) ), 'sections' => [], 'digests' => [] ];
+        $scan['answers'] ??= [];
         if ( ! $ticket ) {
             foreach ( [ 'reading', 'review', 'scan' ] as $part ) {
                 $this->store->clear( $part );
@@ -221,7 +219,7 @@ final class Engine {
             }
             $data = $this->read( $type );
             $scan['digests'][ $id ] = $data->fingerprint();
-            $scan['sections'][ $id ] = $this->plan( $id, $data, $scan['sections'] ) + [ 'source' => $this->description( $type ) ];
+            $scan['sections'][ $id ] = $this->plan( $id, $data, $scan['sections'], $scan['answers'] ) + [ 'source' => $this->description( $type ) ];
             if ( $incremental && count( $scan['sections'] ) < count( $this->types ) ) {
                 $this->store->save( 'reading', $scan );
                 return [ 'token' => $scan['token'], 'done' => false ];
@@ -229,7 +227,7 @@ final class Engine {
         }
         $this->store->save( 'scan', $scan );
         $this->store->clear( 'reading' );
-        unset( $scan['digests'] );
+        unset( $scan['digests'], $scan['answers'] );
         return $this->present( $scan + [ 'done' => true, 'selected' => array_keys( Dependencies::eligible( $scan['sections'] ) ) ] );
     }
 
@@ -270,12 +268,13 @@ final class Engine {
             $review = $this->store->requireTicket( 'review', $ticket );
             $scan = $this->store->requireTicket( 'scan', $review['scan'] );
             $items = $sections = [];
+            $scan['answers'] ??= [];
             foreach ( $this->types as $id => $type ) {
                 $data = $this->read( $type );
                 if ( $data->fingerprint() !== $scan['digests'][ $id ] ) {
                     throw new AjaxFailure( 'Source changed. Scan again.' );
                 }
-                $section = $this->plan( $id, $data, $sections ) + [ 'source' => $scan['sections'][ $id ]['source'] ];
+                $section = $this->plan( $id, $data, $sections, $scan['answers'], true ) + [ 'source' => $scan['sections'][ $id ]['source'] ];
                 // A status-only save between review and confirmation does not change the site match.
                 foreach ( $scan['sections'][ $id ]['rows'] as $index => $prior ) {
                     if ( 'new' === $prior['status'] && 'new' === ( $section['rows'][ $index ]['status'] ?? '' ) ) {
@@ -357,7 +356,7 @@ final class Engine {
             } else {
                 // Older checkpoints have no derived image. Resolve it only after the original plan passes.
                 if ( ! $record->imageChoice && $type->imagePage() ) {
-                    $record->prepareImage( $type );
+                    $record->prepareImage( $type, $attempt['id'] );
                     $attempt['imageChoice'] = $record->imageChoice;
                     if ( $attempt['id'] ) {
                         $fresh = Planner::compare( $type, new Dataset( [ $n => $record ] ), $this->scopes[ $id ] )['rows'][0];

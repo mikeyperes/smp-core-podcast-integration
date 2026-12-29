@@ -67,6 +67,12 @@ use SMP\Podcast\Tests\{FixtureSource, FixtureStructure};
     $row->prepareImage( $episodes );
     check( $url === $row->values['Image Featured'] && $page === $row->imageChoice['page'], 'Missing image uses declared og:image' );
     $good = $GLOBALS['image_http'][ $page ];
+    $embed = 'https://www.youtube.com/oembed?format=json&url=' . rawurlencode( $page );
+    $GLOBALS['image_http'][ $embed ] = [ 'status' => 404, 'body' => '' ];
+    $GLOBALS['sheet_fetches'] = 0;
+    $direct = VideoImage::lookup( [ $page, 'https://youtu.be/abcdefghijk' ] );
+    check( 1 === $GLOBALS['sheet_fetches'] && 'og:image' === $direct[ $page ]['provider'],
+        'Equivalent links share one watch request and a usable og:image skips oEmbed' );
     foreach ( [ 'not reachable' => [ 503, '' ], 'No og:image' => [ 200, '<title>Video</title>' ],
         'Consent' => [ 200, '<title>Before you continue to YouTube</title>' ],
         'sign-in' => [ 200, '<title>Sign in - Google Accounts</title>' ],
@@ -74,7 +80,89 @@ use SMP\Podcast\Tests\{FixtureSource, FixtureStructure};
         $GLOBALS['image_http'][ $page ] = compact( 'status', 'body' );
         import_rejects( static fn() => VideoImage::inspect( $page ), $why, 'Video page ' . $why );
     }
+    $GLOBALS['image_http'][ $embed ] = [ 'status' => 200, 'body' => json_encode( [ 'thumbnail_url' => $url ] ) ];
+    foreach ( [ [ 403, '' ], [ 200, '<title>Video</title>' ], [ 200, 'LOGIN_REQUIRED' ] ] as [ $status, $body ] ) {
+        $GLOBALS['image_http'][ $page ] = compact( 'status', 'body' );
+        $fallback = VideoImage::inspect( $page );
+        check( 'YouTube oEmbed' === $fallback['provider'] && $url === $fallback['url'] && 'png' === $fallback['type']
+            && 1 === $fallback['width'] && 1 === $fallback['height'], 'Test verifies the oEmbed thumbnail after ' . $status . ' ' . $body );
+    }
+    $GLOBALS['image_http'][ $embed ]['body'] = '{"thumbnail_url":"invalid"}';
+    import_rejects( static fn() => VideoImage::inspect( $page ), 'No oEmbed', 'Unusable oEmbed URLs fail without a guessed image' );
+    $GLOBALS['image_http'][ $embed ]['body'] = json_encode( [ 'thumbnail_url' => $url ] );
+    $GLOBALS['import_media'] = [ 701 => $url, 702 => $new ];
+    $GLOBALS['test_attachment_urls'] += $GLOBALS['import_media'];
+    $fixture = new FixtureSource( [ 'media' => [ 'title' => 'Test video', 'Image Featured' => '', 'urls_youtube' => $page ] ] );
+    $video = new Engine( $fixture, $episodes );
+    $GLOBALS['sheet_fetches'] = 0;
+    $scan = $video->scan();
+    check( 2 === $GLOBALS['sheet_fetches'] && 'YouTube oEmbed' === $scan['rows'][0]['imageChoice']['provider']
+        && ! isset( $scan['answers'] ), 'Scan reports the selected provider and keeps its cache private' );
+    $GLOBALS['image_http'][ $page ] = [ 'status' => 200, 'body' => '<meta property="og:image" content="' . $new . '">' ];
+    $review = $video->review( $scan['token'], [ 1 ] );
+    check( $scan['rows'][0]['imageChoice'] === $review['rows'][0]['imageChoice'], 'Review preserves the scanned thumbnail' );
+    $video->confirm( $review['token'] );
+    $created = $video->step( $review['token'] )['rows'][0];
+    $saved = $created['id'];
+    check( 2 === $GLOBALS['sheet_fetches'] && 701 === get_post_thumbnail_id( $saved )
+        && 'YouTube oEmbed' === $created['assets'][0]['provider'] && $page === $created['assets'][0]['page'],
+        'Confirm and execution use the reviewed image even if the watch page changed' );
+    check( 'YouTube oEmbed' === $video->overview()['last']['rows'][0]['assets'][0]['provider'],
+        'Last import remembers the image provider' );
+    set_post_thumbnail( $saved, 702 );
     $GLOBALS['image_http'][ $page ] = $good;
+    $again = $video->scan();
+    check( 2 === $GLOBALS['sheet_fetches'] && 1 === $again['totals']['unchanged'] && empty( $again['selected'] )
+        && $again['rows'][0]['imageChoice']['retained'] && 702 === get_post_thumbnail_id( $saved ),
+        'A blank source and an editor photo in missing mode need no request or update' );
+    ImportSettings::saveImage( 'always' );
+    $force = $video->scan();
+    check( 3 === $GLOBALS['sheet_fetches'] && 1 === $force['totals']['changed']
+        && 'og:image' === $force['rows'][0]['imageChoice']['provider'], 'Always requests the video image for an existing photo' );
+    $ticket = $video->review( $force['token'], [ 1 ] )['token'];
+    $video->confirm( $ticket );
+    $updated = $video->step( $ticket )['rows'][0];
+    check( 701 === get_post_thumbnail_id( $saved ) && 'og:image' === $updated['assets'][0]['provider']
+        && 3 === $GLOBALS['sheet_fetches'], 'Always replaces the photo with the reviewed Open Graph choice' );
+    ImportSettings::saveImage( 'missing' );
+    update_post_meta( $saved, '_thumbnail_id', 0 );
+    $gap = $video->scan();
+    check( 4 === $GLOBALS['sheet_fetches'] && 1 === $gap['totals']['changed'], 'Missing mode fills a genuine gap on an existing record' );
+    $ticket = $video->review( $gap['token'], [ 1 ] )['token'];
+    set_post_thumbnail( $saved, 702 );
+    import_rejects( static fn() => $video->confirm( $ticket ), 'Site records changed',
+        'An editor image added during review prevents a stale assignment' );
+    ImportSettings::saveImage( 'always' );
+    $fixture->rows['media']['title'] = '';
+    check( 1 === $video->scan()['totals']['problems'] && 4 === $GLOBALS['sheet_fetches'], 'Invalid rows never request a video image' );
+    ImportSettings::saveImage( 'missing' );
+    $fixture->rows['media']['title'] = 'Test video';
+    $fixture->rows['media']['Image Featured'] = $url;
+    $explicit = $video->scan();
+    $ticket = $video->review( $explicit['token'], [ 1 ] )['token'];
+    $video->confirm( $ticket );
+    $video->step( $ticket );
+    $fixture->rows['media']['Image Featured'] = '';
+    $removed = $video->scan();
+    check( 4 === $GLOBALS['sheet_fetches'] && ! empty( $removed['rows'][0]['changes'][0]['keep'] )
+        && 701 === get_post_thumbnail_id( $saved ), 'Removing an explicit image still reports the removal and keeps the photo' );
+    $ticket = $video->review( $removed['token'], [ 1 ] )['token'];
+    $video->confirm( $ticket );
+    $video->step( $ticket );
+    check( 1 === $video->scan()['totals']['unchanged'] && 4 === $GLOBALS['sheet_fetches'],
+        'Acknowledging the removal settles the next scan without requesting a fallback' );
+    $fixture->rows['media']['title'] = 'New title';
+    update_post_meta( $saved, '_thumbnail_id', 0 );
+    $GLOBALS['image_http'][ $page ] = $GLOBALS['image_http'][ $embed ] = [ 'status' => 404, 'body' => '' ];
+    $unavailable = $video->scan();
+    $GLOBALS['image_http'][ $page ] = $good;
+    $ticket = $video->review( $unavailable['token'], [ 1 ] )['token'];
+    $video->confirm( $ticket );
+    $warning = $video->step( $ticket )['rows'][0];
+    check( 6 === $GLOBALS['sheet_fetches'] && $warning['warning'] && ! get_post_thumbnail_id( $saved )
+        && str_contains( $warning['reason'], 'No oEmbed' ), 'An unavailable result also survives confirmation without a new lookup' );
+    clear_import_fixtures();
+    $GLOBALS['sheet_fetches'] = 0;
     foreach ( [ 'non-image' => [ 'text', 'readable image' ], 'too large' => [ str_repeat( 'x', 8388609 ), '8 MB' ] ] as $case => [ $bytes, $why ] ) {
         $GLOBALS['image_http'][ $url ]['body'] = $bytes;
         import_rejects( static fn() => VideoImage::inspect( $page ), $why, 'Video image ' . $case );

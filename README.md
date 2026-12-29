@@ -17,7 +17,7 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 ## Features
 
 ### YouTube featured image
-- **Does** Read the video page’s og:image when the source has no image, or choose Always. Test checks the URL, photo, dimensions and type without importing.
+- **Does** Fill an empty source and record image from the video page’s og:image, with a YouTube oEmbed fallback, or choose Always. Test shows the provider, URL, photo, dimensions and file type without importing.
 - **Switch** Settings → Scale My Podcast → Settings → Sync / Import → YouTube featured image. Off until enabled.
 - **Code** [Page image](src/Importer/VideoImage.php), [settings](src/Settings/ImportSettings.php).
 

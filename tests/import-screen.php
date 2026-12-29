@@ -20,6 +20,12 @@
     check( strpos( $js, 'image.height = 240' ) < strpos( $js, 'image.src = photo' )
         && str_contains( $js, 'resultLink(panel, size.url)' ) && str_contains( $js, "'No image'" ),
         'Readable image frame reserves space and lists size links or No image' );
+    $css = file_get_contents( $root . '/assets/admin.css' );
+    check( str_contains( $js, 'asset.provider' ) && str_contains( $js, 'choice.provider' )
+        && str_contains( $js, "scanText('strong', reply.provider)" ), 'Results, scan and Test identify the image provider' );
+    check( str_contains( $js, 'full.append(image)' ) && str_contains( $css, '.smp-photo-link::after { content: none;' )
+        && str_contains( $css, '[data-smp-image-test] { width: auto; align-self: flex-start;' ),
+        'Photo remains clickable without an arrow and Test stays compact' );
     // The live and saved views share disclosure and placement rules.
     check( str_contains( $js, 'if (finished) item.open = true;' ) && str_contains( $js, 'fold.open = true;' )
         && ! str_contains( $js, 'fold.open = false;' ), 'Last import and finished receipts start expanded' );

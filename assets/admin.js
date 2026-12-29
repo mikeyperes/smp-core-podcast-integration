@@ -232,6 +232,8 @@
                 image.height = 240;
                 image.src = photo;
                 const full = resultLink(panel, asset.url, '');
+                // The photo itself is the link. Keep Core's arrow on text links only.
+                full.classList.add('smp-photo-link');
                 full.append(image);
                 line.append(full);
             }
@@ -239,7 +241,7 @@
             if (asset.edit) line.append(resultLink(panel, asset.edit, 'Media library'));
             if (asset.url) line.append(resultLink(panel, asset.url));
             if (asset.page) line.append(scanText('span', 'Source'), resultLink(panel, asset.page));
-            if (asset.source) line.append(scanText('span', asset.page ? 'og:image' : 'Source'), resultLink(panel, asset.source));
+            if (asset.source) line.append(scanText('span', asset.provider || (asset.page ? 'og:image' : 'Source')), resultLink(panel, asset.source));
             for (const size of asset.sizes || []) {
                 line.append(scanText('strong', size.name + ' · ' + size.width + ' × ' + size.height), resultLink(panel, size.url));
             }
@@ -291,8 +293,8 @@
             const choice = row.imageChoice;
             const origin = scanText('div', '', 'smp-result');
             if (choice.page) origin.append(resultLink(panel, choice.page));
-            if (choice.url) origin.append(scanText('strong', choice.page ? 'og:image' : 'Source image'), resultLink(panel, choice.url));
-            else origin.append(scanText('span', choice.warning || 'No source image'));
+            if (choice.url) origin.append(scanText('strong', choice.provider || (choice.page ? 'og:image' : 'Source image')), resultLink(panel, choice.url));
+            else origin.append(scanText('span', choice.warning || (choice.retained ? 'Site image kept' : 'No source image')));
             item.append(origin);
         }
         for (const change of row.changes) item.append(scanDifference(panel, change));
@@ -810,12 +812,12 @@
             });
             if (test) {
                 const photo = document.createElement('img');
-                photo.alt = 'og:image';
+                photo.alt = reply.provider;
                 photo.width = 300;
                 photo.height = 240;
                 photo.referrerPolicy = 'no-referrer';
                 photo.src = reply.url;
-                output.replaceChildren(resultLink(panel, reply.url), photo,
+                output.replaceChildren(scanText('strong', reply.provider), resultLink(panel, reply.url), photo,
                     scanText('strong', reply.width + ' × ' + reply.height + ' · ' + reply.type.toUpperCase()));
             } else {
                 for (const option of select.options) option.defaultSelected = option.value === reply.imageMode;
