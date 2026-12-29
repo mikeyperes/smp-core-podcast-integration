@@ -21,6 +21,33 @@ use SMP\Podcast\Importer\{Media, VideoImage, YouTubeThumbnail};
         'stripe' => $frame( 45, 45, 0x6090bd, true ), 'one edge' => $frame( 45, 0 ), 'already clean' => $clean ] as $case => $bytes ) {
         check( $bytes === YouTubeThumbnail::prepare( $bytes ), 'Do not crop ' . $case );
     }
+    // The saved oEmbed JPEGs cover bright edges, dark fades and true 3:2 artwork.
+    $samples = glob( __DIR__ . '/fixtures/youtube/*.jpg' );
+    check( 15 === count( $samples ), 'All original YouTube regression samples are available' );
+    foreach ( $samples as $sample ) {
+        $video = basename( $sample, '.jpg' );
+        $expected = 'Re2d_b6KH0s' === $video ? 320 : 270;
+        $original = file_get_contents( $sample );
+        $result = YouTubeThumbnail::prepare( $original );
+        check( [ 480, $expected ] === array_slice( getimagesizefromstring( $result ), 0, 2 )
+            && '' === YouTubeThumbnail::prepare( $original, true )
+            && $result === YouTubeThumbnail::prepare( $result, true ), 'YouTube sample ' . $video . ' 480 × ' . $expected . ' and API rejection' );
+    }
+    $bordered = imagecreatefromstring( YouTubeThumbnail::prepare( $frame( 56, 56 ) ) );
+    check( 270 === imagesy( $bordered ) && 0 === ( imagecolorat( $bordered, 100, 0 ) & 0xf8f8f8 )
+        && 0 !== ( imagecolorat( $bordered, 100, 16 ) & 0xf8f8f8 ), 'Keep the real black border inside the widescreen frame' );
+    $noise = imagecreatetruecolor( 480, 360 );
+    for ( $y = 0; $y < 360; ++$y ) {
+        for ( $x = 0; $x < 480; ++$x ) {
+            $shade = 3 + ( $x * 7 + $y * 11 ) % 17;
+            imagesetpixel( $noise, $x, $y, $shade * 0x010101 );
+        }
+    }
+    ob_start();
+    imagejpeg( $noise, null, 95 );
+    $dark = ob_get_clean();
+    check( $dark === YouTubeThumbnail::prepare( $dark ), 'Dark camera noise is not digital black' );
+    check( $frame( 20, 40 ) === YouTubeThumbnail::prepare( $frame( 20, 40 ) ), 'Unequal margins keep the whole picture' );
     $page = 'https://www.youtube.com/watch?v=abcdefghijk';
     $image = 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg';
     $wide = 'https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg';

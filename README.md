@@ -16,6 +16,10 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### 3.21.1
+
+- **YouTube featured images** measure paired black margins independently on both sides, including on dark artwork. The shared detector preserves 3:2 pictures and stops at the widescreen boundary. The 15 original thumbnails in the regression suite cover both formats.
+
 ### 3.21.0
 
 - **Sync / Import** previews the final thumbnail and dimensions, prefers Open Graph, optionally uses the YouTube Data API through Core, then falls back to public oEmbed. It checks both margins before removing black bars. [Import details](docs/importer.md)

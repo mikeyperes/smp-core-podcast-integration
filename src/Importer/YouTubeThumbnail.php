@@ -8,17 +8,22 @@ final class YouTubeThumbnail {
     public static function prepare( string $bytes, bool $rejectBars = false ): string {
         $type = Media::extension( $bytes );
         [ $width, $height ] = getimagesizefromstring( $bytes );
-        // Summary: remove only matching full-width bars around a widescreen frame.
-        // Issue: YouTube's 4:3 oEmbed JPEG embeds black margins above and below the picture.
-        // Solution: verify every margin pixel and both sharp transitions before touching the original.
-        // Test: import-thumbnail.php checks padded, dark, asymmetric and unpadded pictures.
+        // Summary: remove paired YouTube padding without relying on a bright first picture row.
+        // Issue: faded artwork failed a contrast test and a fixed 16:9 cut could remove 3:2 content.
+        // Solution: measure digital black from each side, allow JPEG bleed and cap the trim at the video frame.
+        // Test: import-thumbnail.php includes all 15 real samples and asymmetric, dark and bordered images.
         if ( 'jpg' !== $type || 3 * $width !== 4 * $height || $width > 1920 || ! function_exists( 'imagecreatefromstring' ) ) {
             return $bytes;
         }
-        $bar = (int) round( ( $height - $width * 9 / 16 ) / 2 );
+        $limit = (int) round( ( $height - $width * 9 / 16 ) / 2 );
         $image = @imagecreatefromstring( $bytes );
-        if ( ! $image || $bar < 3 || ! self::edge( $image, $width, $bar, 0, 1 )
-            || ! self::edge( $image, $width, $bar, $height - 1, -1 ) ) {
+        if ( ! $image || $limit < 8 ) {
+            return $bytes;
+        }
+        $top = self::edge( $image, $width, $limit, 0, 1 );
+        $bottom = self::edge( $image, $width, $limit, $height - 1, -1 );
+        $bar = min( $top, $bottom );
+        if ( ! $bar || abs( $top - $bottom ) > 2 || ( $bar < $limit && max( $top, $bottom ) === $limit ) ) {
             return $bytes;
         }
         if ( $rejectBars ) {
@@ -36,25 +41,38 @@ final class YouTubeThumbnail {
         }
     }
 
-    /** Tolerate JPEG ringing next to the boundary, but require visible content right inside it. */
-    private static function edge( \GdImage $image, int $width, int $bar, int $start, int $step ): bool {
-        for ( $row = 0; $row <= $bar; ++$row ) {
-            $sum = $visible = 0;
-            $boundary = $row === $bar - 1;
+    /** Count one full-width margin, then its compression fringe, stopping at the first artwork. */
+    private static function edge( \GdImage $image, int $width, int $limit, int $start, int $step ): int {
+        $black = 0;
+        for ( $row = 0; $row < $limit; ++$row ) {
+            $sum = $peak = 0;
             for ( $x = 0; $x < $width; ++$x ) {
                 $rgb = imagecolorat( $image, $x, $start + $step * $row );
-                $peak = max( $rgb >> 16, ( $rgb >> 8 ) & 255, $rgb & 255 );
-                if ( $row < $bar && $peak > ( $boundary ? 42 : 24 ) ) {
-                    return false;
-                }
-                // Chroma can bleed into the last JPEG row. Check average brightness as well as every channel's peak.
-                $sum += ( ( $rgb >> 16 ) + 2 * ( ( $rgb >> 8 ) & 255 ) + ( $rgb & 255 ) ) / 4;
-                $visible += (int) ( $peak > 48 );
+                $red = $rgb >> 16;
+                $green = ( $rgb >> 8 ) & 255;
+                $blue = $rgb & 255;
+                $peak = max( $peak, $red, $green, $blue );
+                $sum += $red + 2 * $green + $blue;
             }
-            if ( $row < $bar && $sum > $width * ( $boundary ? 11 : 6 ) ) {
-                return false;
+            // The 3:2 sample has isolated channel values up to 5 but averages under 0.25.
+            if ( $black === $row && $peak <= 5 && $sum <= $width ) {
+                ++$black;
+                continue;
+            }
+            // Require one complete black JPEG block. Allow at most one chroma block of bleed.
+            if ( $black < 8 ) {
+                return 0;
+            }
+            if ( $row - $black >= 16 ) {
+                return $black;
+            }
+            // Only snap to widescreen when the black run reaches its boundary block.
+            // Real fringes peak at 55. The solid color regression frame averages 7.25 on its final row.
+            $wide = $limit - $black <= 16;
+            if ( $peak > ( $wide ? 55 : 19 ) || $sum > $width * ( $wide ? 32 : 6 ) ) {
+                return $row;
             }
         }
-        return $visible >= $width / 20;
+        return $limit;
     }
 }
