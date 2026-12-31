@@ -7,6 +7,7 @@ use Hexa\PluginCore\WpAdminAjax\AjaxActionRegistry;
 use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
 use Hexa\PluginCore\WpAdminComponents\DynamicButton;
 use SMP\Podcast\Config;
+use SMP\Podcast\Integrations\PressNotice;
 use SMP\Podcast\Settings\PressFeedSettings;
 
 /** The Press Feed tab: the feed's switch, its address and key, and the show details a press release falls back on. */
@@ -44,6 +45,7 @@ final class PressFeedTab implements ModuleInterface {
         }
         $show = PressFeedSettings::show();
         $key = PressFeedSettings::masked_key();
+        $last = (array) get_option( PressNotice::LAST, [] );
         ?>
         <section class="smp-podcast-intro">
             <h2>Press Feed</h2>
@@ -59,6 +61,14 @@ final class PressFeedTab implements ModuleInterface {
                 <p><code data-smp-press-feed-key><?php echo esc_html( '' !== $key ? $key : 'Made when the feed is first enabled.' ); ?></code></p>
                 <p>The reader sends this key with every request. A new key ends the old one and is shown once, here; copy it into the reader's settings.</p>
                 <div class="hpc-actions"><?php echo DynamicButton::render( [ 'label' => 'Make a New Key', 'success_label' => 'New key made', 'error_label' => 'No new key', 'class' => 'smp-podcast-press-feed-new-key' ] ); ?></div>
+            </section>
+            <section class="hpc-card">
+                <h3>Tell the reader about a new episode</h3>
+                <p><label><strong>Notice address</strong><br><input type="url" class="regular-text" name="notice_url" value="<?php echo esc_attr( PressFeedSettings::notice_url() ); ?>" placeholder="https://"></label></p>
+                <p>The moment an episode is published, a notice signed with the feed key goes here, so its press release is written by itself. Copy the address from Publish, Settings, Podcasts, Automatic releases. Leave it empty to send none. Episodes dated more than 7 days ago are not announced.</p>
+                <?php if ( ! empty( $last['at'] ) ) : ?>
+                    <p>Last notice: episode <?php echo esc_html( (string) $last['episode'] ); ?>, <?php echo esc_html( ( ! empty( $last['accepted'] ) ? 'accepted. ' : 'not accepted. ' ) . (string) $last['message'] ); ?></p>
+                <?php endif; ?>
             </section>
             <section class="hpc-card">
                 <h3>Show details for press releases</h3>
@@ -78,7 +88,7 @@ final class PressFeedTab implements ModuleInterface {
     }
 
     /**
-     * Saves the switch and the show details; a refused value saves nothing.
+     * Saves the switch and the show details; a refused value stops the save and is named.
      *
      * @return array<string,mixed>
      */
@@ -87,7 +97,7 @@ final class PressFeedTab implements ModuleInterface {
         foreach ( array_keys( PressFeedSettings::SHOW_FIELDS ) as $field ) {
             $input[ $field ] = $request->text( $field, '', 'post' );
         }
-        $refusal = PressFeedSettings::save_show( $input );
+        $refusal = PressFeedSettings::save_show( $input ) ?: PressFeedSettings::save_notice_url( $request->text( 'notice_url', '', 'post' ) );
         if ( '' !== $refusal ) {
             throw new \Hexa\PluginCore\WpAdminAjax\AjaxFailure( $refusal, 422, 'press_feed_refused' );
         }

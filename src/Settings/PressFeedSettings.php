@@ -9,6 +9,7 @@ use SMP\Podcast\Config;
 final class PressFeedSettings {
     public const ENABLED = 'smp_podcast_press_feed_enabled';
     public const SHOW = 'smp_podcast_press_show';
+    public const NOTICE_URL = 'smp_podcast_press_notice_url';
     public const FEED = 'podcast-press';
     private const KEY_NAME = 'press_feed_key';
 
@@ -55,6 +56,26 @@ final class PressFeedSettings {
         ( new CredentialStore() )->store( Config::SLUG, self::KEY_NAME, $key );
 
         return $key;
+    }
+
+    /** Where a notice is sent when an episode is published; empty sends none. */
+    public static function notice_url(): string {
+        return trim( (string) get_option( self::NOTICE_URL, '' ) );
+    }
+
+    /**
+     * Saves where notices go. Only a full https address is taken.
+     *
+     * @return string The reason for a refusal, or empty when saved.
+     */
+    public static function save_notice_url( string $url ): string {
+        $url = trim( $url );
+        if ( '' !== $url && ( ! wp_http_validate_url( $url ) || 'https' !== wp_parse_url( $url, PHP_URL_SCHEME ) ) ) {
+            return 'The notice address must be a full https address.';
+        }
+        update_option( self::NOTICE_URL, esc_url_raw( $url ), false );
+
+        return '';
     }
 
     /**

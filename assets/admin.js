@@ -1084,7 +1084,7 @@
         var status = form.querySelector('[data-smp-press-feed-status]');
         var enabled = form.querySelector('[name="enabled"]');
         var data = { action: 'smp_podcast_save_press_feed', nonce: window.smpPodcastAdmin.nonce, enabled: enabled && enabled.checked ? '1' : '0' };
-        ['location', 'publication', 'contact_name', 'contact_url', 'contact_email'].forEach(function (name) {
+        ['location', 'publication', 'contact_name', 'contact_url', 'contact_email', 'notice_url'].forEach(function (name) {
             var field = form.querySelector('[name="' + name + '"]');
             data[name] = field ? field.value : '';
         });

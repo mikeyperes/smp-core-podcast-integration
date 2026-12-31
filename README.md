@@ -16,6 +16,12 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### 3.23.0
+
+- **Press notice:** the moment an episode is published (by hand or on schedule), a signed notice (`X-Hexa-Timestamp`, `X-Hexa-Signature`: HMAC-SHA256 of `<time>.<body>` with the press feed's key; body `event`, `episode_id`, `site`) goes to the address saved in the Press Feed tab, so Publish writes its press release by itself. Each episode is announced once; one dated more than 7 days ago is not. A receiver that does not answer is tried again every 15 minutes, five times in all.
+- **Switch:** Settings, Podcast, Press Feed tab, Notice address. Empty (the default) sends none. The tab shows the last notice's answer.
+- **Code:** `src/Integrations/PressNotice.php`. Test: `wp eval-file tests/press-notice-wp.php`.
+
 ### 3.22.0
 
 - **Press feed:** a private feed at `/feed/podcast-press/` with everything needed to write a press release about an episode: title, date, summary, number, season, duration, audio and video links, picture, categories, tags, every platform link, a transcript when the episode has one, each guest and host (name, job title, website, profile page, biographies, city, photo, public profile links) and the show (name, links, and the location, publication and press contact saved in the tab). A person's email, phone and address are never in it. The reader sends the feed's key in the `X-Hexa-Feed-Key` header; `q`, `limit` (up to 100) and `episode` narrow it; it is never cached. Off by default and separate from the internal feed and the public podcast feed, each with its own switch. Format: [docs/press-feed.md](docs/press-feed.md).
