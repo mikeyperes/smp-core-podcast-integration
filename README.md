@@ -16,6 +16,12 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### 3.22.0
+
+- **Press feed:** a private feed at `/feed/podcast-press/` with everything needed to write a press release about an episode: title, date, summary, number, season, duration, audio and video links, picture, categories, tags, every platform link, a transcript when the episode has one, each guest and host (name, job title, website, profile page, biographies, city, photo, public profile links) and the show (name, links, and the location, publication and press contact saved in the tab). A person's email, phone and address are never in it. The reader sends the feed's key in the `X-Hexa-Feed-Key` header; `q`, `limit` (up to 100) and `episode` narrow it; it is never cached. Off by default and separate from the internal feed and the public podcast feed, each with its own switch. Format: [docs/press-feed.md](docs/press-feed.md).
+- **Switch:** Settings, Podcast, Press Feed tab. The key is made when the feed is first enabled, kept in Core's credential store, shown in full once, and replaced with "Make a New Key".
+- **Code:** `src/Frontend/PressFeed.php`, `src/Settings/PressFeedSettings.php`, `src/Admin/PressFeedTab.php`.
+
 ### 3.21.1
 
 - **YouTube featured images** measure paired black margins independently on both sides, including on dark artwork. The shared detector preserves 3:2 pictures and stops at the widescreen boundary. The 15 original thumbnails in the regression suite cover both formats.

@@ -67,6 +67,7 @@ final class Plugin {
             ->add_module( new DefaultHost() )
             ->add_module( new PowerPressSync() )
             ->add_module( new InternalFeed() )
+            ->add_module( new \SMP\Podcast\Frontend\PressFeed() )
             ->add_module( new RewriteLifecycle() )
             ->add_module( new LegacyCompatibility() )
             ->add_module( new LegacyOptionSynchronizer() )
@@ -92,6 +93,7 @@ final class Plugin {
                 ->add_module( $this->core_tab_module() )
                 ->add_module( new OperationsController() )
                 ->add_module( new PlaybackSettingsController() )
+                ->add_module( new \SMP\Podcast\Admin\PressFeedTab() )
                 ->add_module( new SettingsTab() )
                 ->add_module( new Dashboard() );
 

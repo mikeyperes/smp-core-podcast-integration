@@ -1077,7 +1077,63 @@
             });
     }
 
+    /* Saves the Press Feed tab and shows the key a first save made. */
+    function savePressFeed(button) {
+        var form = button.closest('[data-smp-press-feed-form]');
+        if (!form) return;
+        var status = form.querySelector('[data-smp-press-feed-status]');
+        var enabled = form.querySelector('[name="enabled"]');
+        var data = { action: 'smp_podcast_save_press_feed', nonce: window.smpPodcastAdmin.nonce, enabled: enabled && enabled.checked ? '1' : '0' };
+        ['location', 'publication', 'contact_name', 'contact_url', 'contact_email'].forEach(function (name) {
+            var field = form.querySelector('[name="' + name + '"]');
+            data[name] = field ? field.value : '';
+        });
+        buttonStart(button, 'Saving...');
+        request(data)
+            .then(function (report) {
+                var key = form.querySelector('[data-smp-press-feed-key]');
+                if (key && report.key) key.textContent = report.key;
+                if (status) status.textContent = report.message || '';
+                buttonDone(button, 'Press feed settings saved', true);
+            })
+            .catch(function (error) {
+                if (status) status.textContent = error.message;
+                buttonDone(button, 'Not saved', false);
+            });
+    }
+
+    /* Makes a new press feed key after a yes, and shows it once. */
+    function newPressFeedKey(button) {
+        var form = button.closest('[data-smp-press-feed-form]');
+        if (!form || !window.confirm('Make a new key? The reader stops working until it gets the new one.')) return;
+        var status = form.querySelector('[data-smp-press-feed-status]');
+        buttonStart(button, 'Making...');
+        request({ action: 'smp_podcast_new_press_feed_key', nonce: window.smpPodcastAdmin.nonce })
+            .then(function (report) {
+                var key = form.querySelector('[data-smp-press-feed-key]');
+                if (key && report.key) key.textContent = report.key;
+                if (status) status.textContent = report.message || '';
+                buttonDone(button, 'New key made', true);
+            })
+            .catch(function (error) {
+                if (status) status.textContent = error.message;
+                buttonDone(button, 'No new key', false);
+            });
+    }
+
     document.addEventListener('click', function (event) {
+        var pressSave = event.target.closest('.smp-podcast-save-press-feed');
+        if (pressSave) {
+            event.preventDefault();
+            savePressFeed(pressSave);
+            return;
+        }
+        var pressKey = event.target.closest('.smp-podcast-press-feed-new-key');
+        if (pressKey) {
+            event.preventDefault();
+            newPressFeedKey(pressKey);
+            return;
+        }
         var operation = event.target.closest('.smp-podcast-operation-run');
         if (operation) {
             event.preventDefault();
@@ -1092,6 +1148,7 @@
     });
 
     document.addEventListener('submit', function (event) {
+        if (event.target.closest('[data-smp-press-feed-form]')) { event.preventDefault(); return; }
         var form = event.target.closest('[data-smp-playback-form]');
         if (!form) return;
         event.preventDefault();
