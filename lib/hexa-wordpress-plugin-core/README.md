@@ -13,11 +13,37 @@
 - Image zoom viewer: `docs/image-zoom.md`
 - Item links and lightbox: `docs/item-link.md`
 - Relative time: `docs/relative-time.md`
+- Loader for public pages: `docs/loader.md`
 - Dark sign-in card and login screen: `docs/login-screens.md`
 - Admin cards, buttons, pills, collapsibles: `docs/ui.md`
 - Task runner dashboard: `docs/task-runner.md`
+- Structured text of a page: `docs/structured-text.md`
+- Live checklist: `docs/live-checklist.md`
+- File drop area: `docs/file-drop.md`
+- Settings that save themselves: `docs/auto-save.md`
 
 ## Features
+
+### Knowledge sources
+- **Does:** Lists explicitly selected public documents and reports publish, change and delete events to local subscribers.
+- **Use:** Register the KnowledgeSources module, then call `KnowledgeSources::sources()`, `::items($type, $page, $size)` or `::document($post)`. See [consumer contract](docs/knowledge-sources.md).
+- **Extend:** `hexa_knowledge_sources` supplies allowed types and IDs. `hexa_knowledge_source_changed` delivers the event, ID, type and document or null.
+- **Code:** `src/KnowledgeSources/KnowledgeSources.php`
+
+### A page as structured text (3.75.0)
+- **Does:** reads a public post the way a signed-out visitor gets it and writes it as plain text that keeps its structure: `## ` headings, one line per paragraph, `- ` list items and table rows. Menus, breadcrumbs, forms, buttons, lists of other posts and shortcodes stay out.
+- **Use:** `StructuredText::from_html( VisitorContent::html( $post ) )`, for a post `KnowledgeSources` returned. See [structured text](docs/structured-text.md).
+- **Code:** `src/KnowledgeSources/StructuredText.php`, `src/KnowledgeSources/VisitorContent.php`, `src/PublicComponents/ElementorVisitorHtml.php`. Test: `php tests/structured-text.php`.
+
+### Text files and public Google Docs
+- **Does:** reads an uploaded .txt file, whatever way it was saved, or a Google Doc anyone with the link can view, as clean text with its name. Everything else is refused with a plain reason.
+- **Use:** `TextFile::from_upload( $_FILES['file'], $max_bytes )` and `GoogleDoc::read( $link )`; both return `title` and `text` and throw `DomainException` with the words to show. See [text documents](docs/text-documents.md).
+- **Code:** `src/KnowledgeSources/TextFile.php`, `src/KnowledgeSources/GoogleDoc.php`. Test: `php tests/text-documents.php`.
+
+### Content type ownership
+- **Does:** Prevents a legacy registrar from overriding a disabled or enabled definition.
+- **Use:** Call `ContentTypeRegistry::claim($definition)` before init. A fallback checks `ContentTypeRegistry::claimed($key)` at init before its own registration.
+- **Code:** `src/ContentTypes/ContentTypeRegistry.php`
 
 ### Host tab navigation
 - **Does:** Uses normal links and browser history for server-rendered tabs, or swaps the panel in place when the host supplies an AJAX action.
@@ -29,6 +55,31 @@ Email templates support editable HTML sections, sample previews with rendered he
 - **Does:** one dark, layered sign-in look (centered card, accent glow, styled fields, tinted errors) for WordPress's own login screen and any plugin's sign-in page, branded by one saved logo, accent and background.
 - **Use:** `LoginCard::html( [ 'title', 'subtitle', 'notices', 'form', 'footer' ] )` on a page; `( new WpLoginScreen( LoginTheme::saved() ) )->register()` for wp-login.php; `LoginTheme::save()` stores the brand.
 - **Code:** `src/LoginScreens/` (docs: `docs/login-screens.md`)
+
+### Strong password
+- **Does:** one set of password rules for a screen, with a checklist that ticks while the person types and the same check on the server. It prints no HTML: the plugin prints its own list and Core sets each rule's state. The rules and the check are an unedited release of [js-hexa-package-strong-password](https://github.com/mikeyperes/js-hexa-package-strong-password).
+- **Use:** define the rules, load the script and print a list in your own markup:
+
+  ```php
+  use Hexa\PluginCore\StrongPassword\{PasswordRules, PasswordScript};
+
+  $rules = new PasswordRules( [ 'min' => 12 ] );                                         // the same object for the page and the server
+  wp_enqueue_script( 'my-screen', $url, [ PasswordScript::register() ], $version, true );
+  $problems = $rules->problems( $password );                                             // on save: [] means it may be used
+  ```
+
+  ```php
+  <input type="password" id="my-password" name="password">
+  <ul data-password-for="my-password" data-password-rules="<?php echo esc_attr( $rules->json() ); ?>">
+  <?php foreach ( $rules->labels() as $id => $words ) : ?>
+      <li data-password-rule="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $words ); ?></li>
+  <?php endforeach; ?>
+  </ul>
+  ```
+
+  Core sets `data-ok="true"` or `"false"` on each row. `HexaWpCoreStrongPassword.of( input ).passes()` asks before sending, and `.generate()` fills in a password that passes.
+- **Extend:** `min`, `max`, `lower`, `upper`, `digit`, `symbol`, `labels` and `forbid` per screen. See [strong password](docs/strong-password.md).
+- **Code:** `src/StrongPassword/`
 
 ### Moderated form submissions
 
@@ -137,6 +188,30 @@ Email templates support editable HTML sections, sample previews with rendered he
 - **Use:** `TaskRunner::header()`, `segments()`, `stats()`, `progress()`, `log()`, `render_assets()`; in the browser `HexaWpCoreTaskRunner.post()`, `queue()` (one at a time, or `concurrency` for read-only steps) and `loop()` (batches).
 - **Style:** root class `hpc-runner-app`.
 - **Code:** `src/WpAdminComponents/TaskRunner.php` (docs: `docs/task-runner.md`)
+
+### Live checklist
+- **Does:** lists every item of a running job by name under its group, each moving from waiting to done, skipped or needing attention, with a reason or date per item, live counts that filter the list, and the task runner's progress bar.
+- **Use:** `LiveChecklist::render( [ 'label', 'words', 'groups' ] )`; in the browser `HexaWpCoreLiveChecklist.create( root )` with `update( { id: [ state, note ] } )`, `begin()`, `rest()` and `progress( title, text )`.
+- **Style:** `hpc-checklist-*` classes.
+- **Code:** `src/WpAdminComponents/LiveChecklist.php` (docs: `docs/live-checklist.md`). Test: `php tests/live-checklist.php`.
+
+### File drop area
+- **Does:** a place to drop or choose files, with one line per file that says what became of it. A wrong kind, an empty file or one that is too large is refused at once.
+- **Use:** `FileDrop::render( [ 'id', 'label', 'help', 'extensions', 'max_bytes', 'multiple' ] )`; the accepted files arrive in the bubbling `hpc-files` event, and `HexaWpCoreFileDrop.report( drop, name, state, message )` writes a file's line.
+- **Style:** `hpc-file-drop-*` classes.
+- **Code:** `src/WpAdminComponents/FileDrop.php` (docs: `docs/file-drop.md`). Test: `php tests/live-checklist.php`.
+
+### Settings that save themselves
+- **Does:** a settings screen without a Save button: every change is stored when it is made and confirmed beside it, one request at a time. A refused value stays with its reason, an unfinished one waits, and saves from two windows never undo each other.
+- **Use:** mark each setting with `AutoSave::UNIT`, call `HexaWpCoreAutoSave.attach( form, { url, fields, ready, saved } )`, and merge the posted part inside `SaveLock::run( name, work, options )`.
+- **Style:** `hpc-autosave` with `data-state`.
+- **Code:** `src/WpAdminComponents/AutoSave.php`, `src/WpAdminAjax/SaveLock.php` (docs: `docs/auto-save.md`). Test: `php tests/auto-save.php`, `node tests/auto-save.js`.
+
+### Loader and requests for admin screens
+- **Does:** Core's loader for a part of a screen that fills in later, as a block or one line, and the one request it waits for. It says when the wait is long and offers to try again when it failed, with the reason.
+- **Use:** `AdminLoader::render( [ 'label', 'compact', 'hidden' ] )`; in the browser `HexaWpCoreLoader.run( loader, work )` and `HexaWpCoreAjax.post( url, fields )`.
+- **Style:** `hpc-loader` and the `--hexa-loader-*` properties.
+- **Code:** `src/WpAdminComponents/AdminLoader.php`, `src/WpAdminAjax/AjaxClient.php` (docs: `docs/loader.md`, `docs/wp-admin-ajax.md`).
 
 ### Colour controls and brand colours
 - **Does:** one colour picker (picker, hex, RGB, swatch, copy, import site colour, inherit), a paired primary/secondary picker with Elementor import, and the template colour flow (original, site primary, site secondary, custom); reads the site's brand colours from HWS Base Tools and Elementor.
@@ -422,6 +497,12 @@ Email templates support editable HTML sections, sample previews with rendered he
 - **Style:** `--hmap-*` CSS variables, including the base map.
 - **Extend:** `hexa_plugin_core_map_register`.
 - **Code:** `src/Map/` (docs: `docs/map.md`)
+
+### Loader for public pages
+- **Does:** one calm loader for any public page: a thin ring turning around an optional mark such as the company's icon, one line of text, and a "Try again" button when the wait is slow or has failed. Screen readers hear each state, and with reduced motion the ring stands still.
+- **Use:** `Loader::enqueue()`, then `echo Loader::html( [ 'label', 'slow', 'failed', 'retry', 'mark', 'class' ] )`. `Loader::css()` returns the styles for a host that prints its own. The host sets `data-hexa-loader` to `loading`, `slow` or `failed`; Core ships no script for it.
+- **Style:** `--hexa-loader-size`, `--hexa-loader-line`, `--hexa-loader-color`, `--hexa-loader-text`, `--hexa-loader-radius`.
+- **Code:** `src/PublicComponents/Loader.php` (docs: `docs/loader.md`). Test: `php tests/loader.php`.
 
 ### Public components
 - **Does:** shared pieces for public pages: the image zoom viewer (hover preview, full-screen pinch zoom), item links and the in-page lightbox (worded Previous and Next with the item's place, stepping smoothly through the component's items, the open item kept in the address as `?hlb=<post ID>` so a reload reopens it), cache-safe "5 min ago" times, and the profile store and request helpers behind Search, Calendar and Map.

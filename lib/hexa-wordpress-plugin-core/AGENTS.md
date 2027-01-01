@@ -70,6 +70,7 @@ src/Map/                Hexa\PluginCore\Map
 src/QueryFilter/        Hexa\PluginCore\QueryFilter
 src/PressReleaseProfiles/ Hexa\PluginCore\PressReleaseProfiles
 src/PublicComponents/   Hexa\PluginCore\PublicComponents
+src/StrongPassword/     Hexa\PluginCore\StrongPassword
 src/SystemEnvironment/  Hexa\PluginCore\SystemEnvironment
 src/Taxonomies/         Hexa\PluginCore\Taxonomies
 src/WpAdminAjax/        Hexa\PluginCore\WpAdminAjax
@@ -116,6 +117,7 @@ Never make a module boot itself at file include time. Modules register hooks fro
 - Put canonical public field schemas and rich-text normalization in `src/FrontendForms`.
 - Put reusable image validation and Media Library adapters in `src/MediaUploads`; hosts retain nonce, capability, ownership, and retention rules.
 - Put reusable error-log viewer/read/classification features in `src/LogFiles`.
+- Put the reading of plain text from an outside document (an uploaded .txt file, a public Google Doc) and the structured text of a public page in `src/KnowledgeSources`, and the live checklist and the file drop area in `src/WpAdminComponents`; hosts keep the nonce, the permission, the upload action and the storage.
 - Put reusable plugin discovery, install, activation, GitHub ZIP provisioning, and folder-normalization helpers in `src/PluginProvisioning`.
 - Put reusable snippet definitions, option toggles, test rules, related snippets, related shortcodes, basic README rendering, and AJAX handlers in `src/SnippetRegistry`.
 - Put reusable API-key/secret storage, masking, and credential setup UI in `src/CredentialVault`.
@@ -124,8 +126,9 @@ Never make a module boot itself at file include time. Modules register hooks fro
 - Put public month-grid calendar profiles, their bounded query, REST endpoint, shortcode, and inline assets in `src/Calendar`; hosts own only profile values, item links, and optional item markup.
 - Put public location-map profiles, address geocoding and coordinate storage, the map shortcode, and its inline assets in `src/Map`; hosts own only profile values and item card data, and brand colors live in `--hmap-*` CSS tokens set by the page builder.
 - Put every visitor filter (taxonomy, custom field/ACF, date range, host callback, and host-registered types) in `src/QueryFilter`; public components declare `filters` and never build their own filter SQL, parsing, or controls.
-- Put shared public-component profile sanitizers, profile stores, base-path/URL helpers, shortcode-inert output, public REST caching, and the cache-safe relative-time element in `src/PublicComponents`.
+- Put shared public-component profile sanitizers, profile stores, base-path/URL helpers, shortcode-inert output, public REST caching, the cache-safe relative-time element and the loader for public pages in `src/PublicComponents`. Never draw a spinner in a host plugin.
 - Put reusable critical page blueprints, assigned page storage, navigation menu creation, menu structure attachment, and page-to-menu-item tools in `src/SiteStructure`.
+- Put password rules, their server check and the live checklist script in `src/StrongPassword`; hosts own the markup and the values. Never edit `src/StrongPassword/library`: it is a tagged copy of `js-hexa-package-strong-password`.
 - Put activity log abstractions, storage modes, and the shared dark renderer in `src/ActivityLog`.
 - Put shortcode registries, definitions, display renderers, examples, live output, and testing tools in `src/ShortcodeRegistry`.
 - Put reusable native WordPress search-result matching, bounded term parsing, query configuration, and exact-query SQL scoping in `src/SearchQuery`.

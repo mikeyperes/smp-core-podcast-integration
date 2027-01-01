@@ -50,6 +50,8 @@ try {
             $id = (int) $person->attributes()['id'];
             $email = trim( (string) get_post_meta( $id, 'email', true ) );
             $private += ( '' !== $email && str_contains( $person->asXML(), $email ) ) || isset( $person->children( PressFeed::NAMESPACE_URI )->email ) ? 1 : 0;
+            $given = $person->children( PressFeed::NAMESPACE_URI );
+            $check( 0 !== strcasecmp( (string) $given->job_title, (string) $given->name ), 'person ' . $id . ': a name is never given as a job title' );
             $check( in_array( (string) $person->attributes()['role'], [ 'guest', 'host' ], true ) && '' !== (string) $person->children( PressFeed::NAMESPACE_URI )->name, 'person ' . $id . ' has a role and a name' );
         }
     }

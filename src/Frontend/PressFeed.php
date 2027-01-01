@@ -2,6 +2,7 @@
 
 namespace SMP\Podcast\Frontend;
 
+use SMP\Podcast\Fields\GuestPressFieldGroup;
 use Hexa\PluginCore\CoreContracts\ModuleInterface;
 use Hexa\PluginCore\Fields\Field;
 use SMP\Podcast\Content\EpisodeMetadata;
@@ -143,7 +144,17 @@ final class PressFeed implements ModuleInterface {
     /** One guest or host from their profile. Private contact details are never read. */
     private function person( int $id, string $role ): string {
         $residence = (string) get_post_meta( $id, 'personal_current_residence_name', true );
-        $out = $this->own( 'name', get_the_title( $id ) ) . $this->own( 'job_title', (string) get_post_meta( $id, 'title', true ) )
+        $name = get_the_title( $id );
+        // Summary: gives a person's job title only when it is one.
+        // Issue: most profiles repeat the person's name in their title field, so a release could call a guest
+        //   "Jane Guest, Jane Guest".
+        // Solution: the field named job title comes first, and a title equal to the name is left out.
+        // Test: press-feed-wp.php, "a name is never given as a job title".
+        $job = trim( (string) get_post_meta( $id, 'job_title', true ) ) ?: trim( (string) get_post_meta( $id, 'title', true ) );
+        $job = 0 === strcasecmp( $job, trim( html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ) ? '' : $job;
+        $out = $this->own( 'name', $name ) . $this->own( 'job_title', $job )
+            . $this->own( 'company', (string) get_post_meta( $id, GuestPressFieldGroup::COMPANY, true ) )
+            . $this->own( 'company_url', esc_url_raw( (string) get_post_meta( $id, GuestPressFieldGroup::COMPANY_URL, true ) ) )
             . $this->own( 'website', (string) get_post_meta( $id, 'url_website', true ) ?: (string) get_post_meta( $id, 'url', true ) )
             . $this->own( 'profile_url', (string) get_permalink( $id ) )
             . $this->own( 'short_bio', wp_strip_all_tags( (string) get_post_meta( $id, 'biography_short', true ) ) )

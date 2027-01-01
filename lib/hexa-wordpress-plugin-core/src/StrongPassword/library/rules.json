@@ -1,0 +1,16 @@
+{
+  "min": 10,
+  "max": 128,
+  "lower": true,
+  "upper": true,
+  "digit": true,
+  "symbol": true,
+  "labels": {
+    "length": "At least {min} characters",
+    "lower": "A small letter",
+    "upper": "A capital letter",
+    "digit": "A number",
+    "symbol": "A symbol, such as ! or #",
+    "match": "Both boxes match"
+  }
+}

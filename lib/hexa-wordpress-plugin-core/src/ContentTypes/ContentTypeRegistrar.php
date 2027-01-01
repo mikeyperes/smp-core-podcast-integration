@@ -16,6 +16,13 @@ final class ContentTypeRegistrar {
             }
 
             $post_type = $definition['post_type'];
+            // Summary: Honor the type's declared owner during a rolling plugin upgrade.
+            // Issue: A legacy host could recreate a type its new owner explicitly disabled.
+            // Solution: Reserve ownership before init, independent of plugin load order or visibility.
+            // Test: knowledge-ownership.php
+            if ( ! $this->registry->can_register( $post_type['key'] ) ) {
+                continue;
+            }
             $args      = $post_type['args'];
             $args['labels'] = array_merge( $this->post_type_labels( $post_type['singular'], $post_type['plural'] ), is_array( $args['labels'] ?? null ) ? $args['labels'] : [] );
 

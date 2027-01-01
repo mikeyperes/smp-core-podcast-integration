@@ -186,6 +186,7 @@ $frontend = new PublicTextFrontend();
 $GLOBALS['post'] = (object) ['ID' => 999];
 
 $root = dirname(__DIR__);
+require $root . '/src/PublicComponents/ElementorVisitorHtml.php';
 require $root . '/src/SearchQuery/ElementorPublicTextIndex.php';
 
 use Hexa\PluginCore\SearchQuery\ElementorPublicTextIndex;

@@ -6,6 +6,7 @@ use Hexa\PluginCore\ContentTypes\ContentTypeRegistry;
 use Hexa\PluginCore\FieldStructures\AcfFieldGroupRegistry;
 use Hexa\PluginCore\SnippetRegistry\SnippetRegistry;
 use SMP\Podcast\Fields\EpisodeFieldGroup;
+use SMP\Podcast\Fields\GuestPressFieldGroup;
 use SMP\Podcast\Fields\PodcastOptionsFieldGroup;
 use SMP\Podcast\Settings\PodcastSettings;
 use SMP\Podcast\Support\SnippetDefinitions;
@@ -94,6 +95,19 @@ final class Registries {
                 'definition' => [ PodcastOptionsFieldGroup::class, 'definition' ],
                 'fields' => PodcastOptionsFieldGroup::field_labels(),
                 'location' => 'Podcast settings option object',
+                'dependencies' => [],
+            ]
+        );
+        $registry->add(
+            [
+                'id' => 'guest-press',
+                'label' => 'Guest Press Release Fields',
+                'description' => 'A guest\'s company and its website, for press releases about their episodes.',
+                'group_key' => GuestPressFieldGroup::GROUP_KEY,
+                'enabled_default' => true,
+                'definition' => [ GuestPressFieldGroup::class, 'definition' ],
+                'fields' => GuestPressFieldGroup::field_labels(),
+                'location' => 'Guest profiles',
                 'dependencies' => [],
             ]
         );

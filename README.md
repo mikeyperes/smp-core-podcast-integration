@@ -16,6 +16,13 @@ Hexa WordPress integration for podcast content, field structures, profile relati
 
 ## Features
 
+### 3.24.0
+
+- **Connect to Hexa PR Wire:** one button asks hexaprwire.com to turn every new episode into a press release. An administrator there approves it in the phone app; this site then gets its notice address by itself. The owner approves each release first. It looks again hourly while it waits.
+- **Guest company:** guest profiles have a Press Release box with the company and its website; the press feed gives both (`company`, `company_url`). A title that only repeats the person's name is no longer given as a job title.
+- **Switch:** Settings, Podcast, Press Feed tab. Nothing is sent before the button is pressed.
+- **Code:** `src/Integrations/WireConnection.php`, `src/Fields/GuestPressFieldGroup.php`, Core's `PressReleaseSyndication\PodcastProtocol`. Test: `wp eval-file tests/wire-connection-wp.php`.
+
 ### 3.23.0
 
 - **Press notice:** the moment an episode is published (by hand or on schedule), a signed notice (`X-Hexa-Timestamp`, `X-Hexa-Signature`: HMAC-SHA256 of `<time>.<body>` with the press feed's key; body `event`, `episode_id`, `site`) goes to the address saved in the Press Feed tab, so Publish writes its press release by itself. Each episode is announced once; one dated more than 7 days ago is not. A receiver that does not answer is tried again every 15 minutes, five times in all.

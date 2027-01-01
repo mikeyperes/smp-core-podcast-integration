@@ -69,6 +69,7 @@ final class Plugin {
             ->add_module( new InternalFeed() )
             ->add_module( new \SMP\Podcast\Frontend\PressFeed() )
             ->add_module( new \SMP\Podcast\Integrations\PressNotice() )
+            ->add_module( new \SMP\Podcast\Integrations\WireConnection() )
             ->add_module( new RewriteLifecycle() )
             ->add_module( new LegacyCompatibility() )
             ->add_module( new LegacyOptionSynchronizer() )

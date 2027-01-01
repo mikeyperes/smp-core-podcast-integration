@@ -71,6 +71,17 @@ use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
 );
 ```
 
+In the browser, `AjaxClient::render_assets()` provides the matching request, so no screen writes its own:
+
+```js
+const data = await window.HexaWpCoreAjax.post(url, {action, nonce, rows: [1, 2]}); // plain fields, pairs, FormData or files
+const text = await window.HexaWpCoreAjax.text(url);                                // a plain text file
+```
+
+A failure is an Error whose message can be shown as it is: `error.lost` means no usable answer, `error.refused` means the server said no, with its `error.code`. Pass `{signal}` to stop a request and `{keepalive: true}` to let a small one finish after the page closes.
+
+`SaveLock::run( $name, $work, $options )` lets saves of the same settings run one after another (see [Settings that save themselves](auto-save.md)).
+
 Registry callback rules:
 
 - Return an array for `wp_send_json_success`.

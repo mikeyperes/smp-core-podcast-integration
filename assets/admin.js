@@ -1121,7 +1121,37 @@
             });
     }
 
+    /* Asks Hexa PR Wire to take this podcast, or how the request stands, and shows the answer. */
+    function connectPressWire(button) {
+        var form = button.closest('[data-smp-press-feed-form]');
+        if (!form) return;
+        var status = form.querySelector('[data-smp-press-wire-status]');
+        buttonStart(button, 'Asking...');
+        request({
+            action: 'smp_podcast_connect_press_wire',
+            nonce: window.smpPodcastAdmin.nonce,
+            owner_name: form.querySelector('[name="owner_name"]').value,
+            owner_email: form.querySelector('[name="owner_email"]').value
+        })
+            .then(function (report) {
+                form.querySelector('[data-smp-press-wire-state]').textContent = report.state;
+                form.querySelector('[name="notice_url"]').value = report.notice_url || '';
+                status.textContent = report.message || '';
+                buttonDone(button, 'Hexa PR Wire answered', true);
+            })
+            .catch(function (error) {
+                status.textContent = error.message;
+                buttonDone(button, 'Not connected', false);
+            });
+    }
+
     document.addEventListener('click', function (event) {
+        var pressWire = event.target.closest('.smp-podcast-connect-press-wire');
+        if (pressWire) {
+            event.preventDefault();
+            connectPressWire(pressWire);
+            return;
+        }
         var pressSave = event.target.closest('.smp-podcast-save-press-feed');
         if (pressSave) {
             event.preventDefault();

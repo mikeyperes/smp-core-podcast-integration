@@ -8,13 +8,17 @@ use Hexa\PluginCore\WpAdminAjax\AjaxRequest;
 use Hexa\PluginCore\WpAdminComponents\DynamicButton;
 use SMP\Podcast\Config;
 use SMP\Podcast\Integrations\PressNotice;
+use SMP\Podcast\Integrations\WireConnection;
 use SMP\Podcast\Settings\PressFeedSettings;
 
 /** The Press Feed tab: the feed's switch, its address and key, and the show details a press release falls back on. */
 final class PressFeedTab implements ModuleInterface {
     public const TAB = 'press-feed';
 
-    /** Adds the tab and its two actions: save, and make a new key. */
+    /** What each state of the connection is called on the screen. */
+    private const STATES = [ 'waiting' => 'Waiting for Hexa PR Wire to approve', 'approved' => 'Approved, connecting', 'connected' => 'Connected', 'declined' => 'Declined' ];
+
+    /** Adds the tab and its actions: save, make a new key, and connect to Hexa PR Wire. */
     public function register(): void {
         add_filter( 'smp_podcast_dashboard_tabs', [ $this, 'tab' ] );
         add_filter( 'smp_podcast_render_dashboard_tab', [ $this, 'render_tab' ], 10, 2 );
@@ -22,6 +26,7 @@ final class PressFeedTab implements ModuleInterface {
             [
                 'smp_podcast_save_press_feed' => [ 'callback' => [ $this, 'save' ] ],
                 'smp_podcast_new_press_feed_key' => [ 'callback' => [ $this, 'new_key' ] ],
+                'smp_podcast_connect_press_wire' => [ 'callback' => [ $this, 'connect' ] ],
             ]
         );
     }
@@ -46,6 +51,7 @@ final class PressFeedTab implements ModuleInterface {
         $show = PressFeedSettings::show();
         $key = PressFeedSettings::masked_key();
         $last = (array) get_option( PressNotice::LAST, [] );
+        $wire = WireConnection::saved();
         ?>
         <section class="smp-podcast-intro">
             <h2>Press Feed</h2>
@@ -63,9 +69,19 @@ final class PressFeedTab implements ModuleInterface {
                 <div class="hpc-actions"><?php echo DynamicButton::render( [ 'label' => 'Make a New Key', 'success_label' => 'New key made', 'error_label' => 'No new key', 'class' => 'smp-podcast-press-feed-new-key' ] ); ?></div>
             </section>
             <section class="hpc-card">
+                <h3>Hexa PR Wire</h3>
+                <p>Every new episode becomes a press release. Its owner approves it first, in the Hexa PR Wire phone app; then Hexa PR Wire reviews and publishes it.</p>
+                <p><label><strong>Owner's name</strong><br><input type="text" class="regular-text" name="owner_name" value="<?php echo esc_attr( $wire['owner_name'] ); ?>"></label></p>
+                <p><label><strong>Owner's email</strong><br><input type="email" class="regular-text" name="owner_email" value="<?php echo esc_attr( $wire['owner_email'] ); ?>"></label></p>
+                <p>The owner signs in to the app with this email. It is sent only to Hexa PR Wire and is never in the feed.</p>
+                <p><strong>State:</strong> <span data-smp-press-wire-state><?php echo esc_html( self::STATES[ $wire['state'] ] ?? 'Not connected' ); ?></span></p>
+                <p data-smp-press-wire-status aria-live="polite"><?php echo esc_html( $wire['message'] ); ?></p>
+                <div class="hpc-actions"><?php echo DynamicButton::render( [ 'label' => '' === $wire['state'] ? 'Connect to Hexa PR Wire' : 'Check the Connection', 'success_label' => 'Hexa PR Wire answered', 'error_label' => 'Not connected', 'class' => 'smp-podcast-connect-press-wire' ] ); ?></div>
+            </section>
+            <section class="hpc-card">
                 <h3>Tell the reader about a new episode</h3>
                 <p><label><strong>Notice address</strong><br><input type="url" class="regular-text" name="notice_url" value="<?php echo esc_attr( PressFeedSettings::notice_url() ); ?>" placeholder="https://"></label></p>
-                <p>The moment an episode is published, a notice signed with the feed key goes here, so its press release is written by itself. Copy the address from Publish, Settings, Podcasts, Automatic releases. Leave it empty to send none. Episodes dated more than 7 days ago are not announced.</p>
+                <p>The moment an episode is published, a notice signed with the feed key goes here, so its press release is written by itself. Connecting to Hexa PR Wire fills it in. Leave it empty to send none. Episodes dated more than 7 days ago are not announced.</p>
                 <?php if ( ! empty( $last['at'] ) ) : ?>
                     <p>Last notice: episode <?php echo esc_html( (string) $last['episode'] ); ?>, <?php echo esc_html( ( ! empty( $last['accepted'] ) ? 'accepted. ' : 'not accepted. ' ) . (string) $last['message'] ); ?></p>
                 <?php endif; ?>
@@ -107,6 +123,20 @@ final class PressFeedTab implements ModuleInterface {
         $key = ! $had_key && '' !== PressFeedSettings::key() ? PressFeedSettings::key() : PressFeedSettings::masked_key();
 
         return [ 'enabled' => PressFeedSettings::enabled(), 'key' => $key, 'url' => PressFeedSettings::url(), 'message' => 'Press feed settings saved.' ];
+    }
+
+    /**
+     * Asks Hexa PR Wire to take this podcast, or how the request stands.
+     *
+     * @return array<string,mixed>
+     */
+    public function connect( AjaxRequest $request ): array {
+        $answer = WireConnection::ask( $request->text( 'owner_name', '', 'post' ), $request->text( 'owner_email', '', 'post' ) );
+        if ( ! $answer['success'] ) {
+            throw new \Hexa\PluginCore\WpAdminAjax\AjaxFailure( $answer['message'], 422, 'press_wire_refused' );
+        }
+
+        return [ 'state' => self::STATES[ $answer['state'] ], 'notice_url' => PressFeedSettings::notice_url(), 'message' => $answer['message'] ];
     }
 
     /**

@@ -2,6 +2,8 @@
 
 namespace Hexa\PluginCore\WpAdminComponents;
 
+use Hexa\PluginCore\WpAdminAjax\AjaxClient;
+
 /**
  * Shared admin pieces for long jobs that run as a series of AJAX steps:
  * a page header, KPI tiles, a segmented panel switcher, toolbars with filter
@@ -71,7 +73,7 @@ final class TaskRunner {
             . '<span data-hpc-runner-progress-text>' . esc_html( (string) ( $args['text'] ?? '' ) ) . '</span></div>'
             . '<span class="hpc-runner-progress-pct" data-hpc-runner-progress-pct></span>'
             . ( ! empty( $args['stop'] ) ? '<button type="button" class="hpc-runner-link" data-hpc-runner-stop>Stop</button>' : '' )
-            . '</div><div class="hpc-runner-meter"><span data-hpc-runner-progress-bar></span></div></div>';
+            . '</div><div class="hpc-runner-meter" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-hpc-runner-progress-bar></span></div></div>';
     }
 
     /**
@@ -101,6 +103,7 @@ final class TaskRunner {
         }
         $rendered = true;
         CoreUi::render_assets();
+        AjaxClient::render_assets();
         DynamicButton::render_assets();
         ?>
         <style>
@@ -211,7 +214,6 @@ final class TaskRunner {
             function number(n){return (Number(n)||0).toLocaleString()}
             function state(status,label){status=['pending','running','done','error','skipped'].indexOf(status)>=0?status:'pending';return '<span class="hpc-runner-status is-'+status+'"><i></i>'+esc(label||status.charAt(0).toUpperCase()+status.slice(1))+'</span>'}
             function badge(label,tone){return '<span class="hpc-runner-badge'+(tone?' is-'+esc(tone):'')+'">'+esc(label)+'</span>'}
-            function append(body,key,value){if(Array.isArray(value)){value.forEach(function(v){body.append(key+'[]',v)});return}if(value&&typeof value==='object'){Object.keys(value).forEach(function(k){append(body,key+'['+k+']',value[k])});return}body.append(key,value===undefined||value===null?'':value)}
             function create(root,opts){
                 root=typeof root==='string'?document.querySelector(root):root;opts=opts||{};
                 var ds=root?root.dataset:{},cancelled=false,logged=0;
@@ -219,13 +221,10 @@ final class TaskRunner {
                 var runner={
                     busy:false,esc:esc,bytes:bytes,number:number,state:state,badge:badge,
                     post:function(action,payload){
-                        var body=new URLSearchParams();body.set('action',action||'');body.set(opts.nonceField||ds.nonceField||'nonce',opts.nonce||ds.nonce||'');
-                        Object.keys(payload||{}).forEach(function(k){append(body,k,payload[k])});
-                        return fetch(opts.ajaxUrl||ds.ajaxUrl||window.ajaxurl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},body:body.toString()})
-                            .then(function(r){return r.text().then(function(t){try{return JSON.parse(t)}catch(e){throw new Error('Server returned an invalid response (HTTP '+r.status+').')}})})
-                            .then(function(p){if(!p||!p.success){var d=p&&p.data||{};throw new Error(d.message||d.error||'Request failed.')}return p.data||{}});
+                        var fields={action:action||''};fields[opts.nonceField||ds.nonceField||'nonce']=opts.nonce||ds.nonce||'';
+                        return window.HexaWpCoreAjax.post(opts.ajaxUrl||ds.ajaxUrl,Object.assign(fields,payload));
                     },
-                    progress:function(done,total,title,msg){if(!ui.progress)return;ui.progress.hidden=false;var pct=total?Math.min(100,Math.round(done/total*100)):0;if(ui.title)ui.title.textContent=title||'';if(ui.text)ui.text.textContent=msg||'';if(ui.pct)ui.pct.textContent=pct+'%';if(ui.bar)ui.bar.style.width=pct+'%'},
+                    progress:function(done,total,title,msg){if(!ui.progress)return;ui.progress.hidden=false;var pct=total?Math.min(100,Math.round(done/total*100)):0;if(ui.title)ui.title.textContent=title||'';if(ui.text)ui.text.textContent=msg||'';if(ui.pct)ui.pct.textContent=pct+'%';if(ui.bar){ui.bar.style.width=pct+'%';ui.bar.parentNode.setAttribute('aria-valuenow',pct)}},
                     hideProgress:function(){if(ui.progress)ui.progress.hidden=true},
                     log:function(level,message,time){if(!ui.log)return;level=text(level||'info').toLowerCase();var row=document.createElement('div');row.className='hpc-runner-log-row';row.innerHTML='<span class="hpc-runner-log-time">'+esc(time||now())+'</span><span class="hpc-runner-log-dot '+esc(level)+'"></span><span class="hpc-runner-log-message">'+esc(message)+'</span>';ui.log.appendChild(row);ui.log.scrollTop=ui.log.scrollHeight;logged++;if(ui.logCount)ui.logCount.textContent=logged},
                     logs:function(entries){(entries||[]).forEach(function(e){runner.log(e.level,e.message,e.time)})},

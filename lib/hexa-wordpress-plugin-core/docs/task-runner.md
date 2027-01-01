@@ -45,5 +45,7 @@ Give the root element the `hpc-runner-app` class for the shared look.
   `setRow( row, status, label )`, `showSegment( id )`, `segmentCount( id, n )`,
   plus `esc`, `bytes`, `number`, `state`, `badge( label, tone )`.
 
+To show every item by name while the job runs, use the [live checklist](live-checklist.md); it draws this progress bar itself.
+
 Use it with `DynamicButton` for button states and `DynamicNotice` for the
 final message. Host plugins keep their own AJAX actions and business rules.

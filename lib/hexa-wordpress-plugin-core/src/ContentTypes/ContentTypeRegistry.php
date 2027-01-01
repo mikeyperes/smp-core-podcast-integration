@@ -7,6 +7,25 @@ use Hexa\PluginCore\CoreContracts\ModuleInterface;
 final class ContentTypeRegistry implements ModuleInterface {
     /** @var array<string,array<string,mixed>> */
     private array $definitions = [];
+
+    /** Record an authoritative owner independently of whether its type is enabled. */
+    public function claim( array $definition ): self {
+        $this->add( $definition );
+        self::$owners[ $definition['post_type']['key'] ] = $this;
+        return $this;
+    }
+
+    /** Check at init, after all hosts have declared their types, before a legacy fallback. */
+    public static function claimed( string $type ): bool {
+        return isset( self::$owners[ $type ] );
+    }
+
+    /** Legacy hosts may still request registration while another host owns the switch. */
+    public function can_register( string $type ): bool {
+        return ! self::claimed( $type ) || self::$owners[ $type ] === $this;
+    }
+
+    private static array $owners = [];
     private array $config;
     private ContentTypeSettingsStore $store;
 
